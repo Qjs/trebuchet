@@ -16,7 +16,7 @@ void test_castle_stands_on_its_own(void) {
     TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
     Castle c;
     castle_build(&c, &p, 1u, (b3Vec3){0.0f, 0.0f, 0.0f});
-    TEST_ASSERT_EQUAL_INT(1, c.block_count);
+    TEST_ASSERT_EQUAL_INT(2, c.block_count);
     castle_sim(&p, 5.0f);
     TEST_ASSERT_FALSE(castle_is_toppled(&c));
     physics_shutdown(&p);
@@ -48,54 +48,60 @@ void test_castle_dropped_block_reports_toppled(void) {
     physics_shutdown(&p);
 }
 
-void test_castle_topples_from_full_power_hit(void) {
+/* Fires a default stone (r = 0.25 m, 2400 kg/m^3) along +x, descending at descent_deg,
+ * so it strikes the keep's -x face at height y. */
+static void fire_stone(Physics *p, float y, float descent_deg, float speed) {
+    float a = descent_deg * (B3_PI / 180.0f);
+    b3Vec3 dir = {cosf(a), -sinf(a), 0.0f};
+    b3Vec3 hit = {-2.0f, y, 0.0f};
+    b3BodyDef bd = b3DefaultBodyDef();
+    bd.type = b3_dynamicBody;
+    bd.position = (b3Vec3){hit.x - 3.0f * dir.x, hit.y - 3.0f * dir.y, 0.0f};
+    bd.linearVelocity = (b3Vec3){speed * dir.x, speed * dir.y, 0.0f};
+    bd.isBullet = true;
+    b3BodyId stone = b3CreateBody(p->world, &bd);
+    b3ShapeDef sd = b3DefaultShapeDef();
+    sd.density = 2400.0f;
+    b3Sphere s = {{0.0f, 0.0f, 0.0f}, 0.25f};
+    b3CreateSphereShape(stone, &sd, &s);
+}
+
+static bool castle_after_hit(float y, float descent_deg, float speed) {
     Physics p;
     physics_init(&p);
     TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
     Castle c;
     castle_build(&c, &p, 1u, (b3Vec3){0.0f, 0.0f, 0.0f});
     castle_sim(&p, 0.5f);
-
-    /* A default stone (r = 0.25 m, 2400 kg/m^3) at 35 m/s into the upper third. */
-    b3BodyDef bd = b3DefaultBodyDef();
-    bd.type = b3_dynamicBody;
-    bd.position = (b3Vec3){-8.0f, 9.0f, 0.0f};
-    bd.linearVelocity = (b3Vec3){35.0f, 0.0f, 0.0f};
-    bd.gravityScale = 0.0f;
-    bd.isBullet = true;
-    b3BodyId stone = b3CreateBody(p.world, &bd);
-    b3ShapeDef sd = b3DefaultShapeDef();
-    sd.density = 2400.0f;
-    b3Sphere s = {{0.0f, 0.0f, 0.0f}, 0.25f};
-    b3CreateSphereShape(stone, &sd, &s);
-
+    fire_stone(&p, y, descent_deg, speed);
     castle_sim(&p, 5.0f);
-    TEST_ASSERT_TRUE(castle_is_toppled(&c));
+    bool toppled = castle_is_toppled(&c);
+    physics_shutdown(&p);
+    return toppled;
+}
+
+void test_castle_crown_shares_keep_body(void) {
+    Physics p;
+    physics_init(&p);
+    TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
+    Castle c;
+    castle_build(&c, &p, 1u, (b3Vec3){0.0f, 0.0f, 0.0f});
+    const CastleBlock *shaft = &c.blocks[c.keep_index];
+    const CastleBlock *crown = &c.blocks[1];
+    TEST_ASSERT_TRUE(B3_ID_EQUALS(shaft->body, crown->body));
+    TEST_ASSERT_GREATER_THAN_FLOAT(shaft->half.y, crown->local.p.y);
+    TEST_ASSERT_GREATER_THAN_FLOAT(shaft->half.x, crown->half.x); /* overhangs */
     physics_shutdown(&p);
 }
 
-void test_castle_topples_from_reduced_speed_hit(void) {
-    Physics p;
-    physics_init(&p);
-    TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
-    Castle c;
-    castle_build(&c, &p, 1u, (b3Vec3){0.0f, 0.0f, 0.0f});
-    castle_sim(&p, 0.5f);
+void test_castle_topples_from_descending_mid_hit(void) {
+    TEST_ASSERT_TRUE(castle_after_hit(6.0f, 45.0f, 28.0f));
+}
 
-    /* A default stone (r = 0.25 m, 2400 kg/m^3) at 30 m/s into the upper third. */
-    b3BodyDef bd = b3DefaultBodyDef();
-    bd.type = b3_dynamicBody;
-    bd.position = (b3Vec3){-8.0f, 9.0f, 0.0f};
-    bd.linearVelocity = (b3Vec3){30.0f, 0.0f, 0.0f};
-    bd.gravityScale = 0.0f;
-    bd.isBullet = true;
-    b3BodyId stone = b3CreateBody(p.world, &bd);
-    b3ShapeDef sd = b3DefaultShapeDef();
-    sd.density = 2400.0f;
-    b3Sphere s = {{0.0f, 0.0f, 0.0f}, 0.25f};
-    b3CreateSphereShape(stone, &sd, &s);
+void test_castle_topples_from_level_low_hit(void) {
+    TEST_ASSERT_TRUE(castle_after_hit(3.6f, 0.0f, 25.0f));
+}
 
-    castle_sim(&p, 5.0f);
-    TEST_ASSERT_TRUE(castle_is_toppled(&c));
-    physics_shutdown(&p);
+void test_castle_survives_weak_hit(void) {
+    TEST_ASSERT_FALSE(castle_after_hit(6.0f, 0.0f, 12.0f));
 }

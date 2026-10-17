@@ -88,11 +88,14 @@ b3BodyId physics_create_box(Physics *p, b3Vec3 pos, b3Quat rot, b3Vec3 half, flo
     bd.position = pos;
     bd.rotation = rot;
     b3BodyId id = b3CreateBody(p->world, &bd);
+    physics_add_box_shape(id, b3Transform_identity, half, density, friction);
+    return id;
+}
 
+void physics_add_box_shape(b3BodyId body, b3Transform local, b3Vec3 half, float density, float friction) {
     b3ShapeDef sd = b3DefaultShapeDef();
     sd.density = density;
     sd.baseMaterial.friction = friction;
     b3BoxHull box = b3MakeBoxHull(half.x, half.y, half.z);
-    b3CreateTransformedHullShape(id, &sd, &box.base, b3Transform_identity, (b3Vec3){1.0f, 1.0f, 1.0f});
-    return id;
+    b3CreateTransformedHullShape(body, &sd, &box.base, local, (b3Vec3){1.0f, 1.0f, 1.0f});
 }

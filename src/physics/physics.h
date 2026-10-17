@@ -34,5 +34,7 @@ bool physics_create_flat_ground(Physics *p, float size);
 
 b3BodyId physics_create_box(Physics *p, b3Vec3 pos, b3Quat rot, b3Vec3 half, float density,
                             float friction, bool dynamic);
+/* Adds a box shape to an existing body, offset by local (for compound bodies). */
+void physics_add_box_shape(b3BodyId body, b3Transform local, b3Vec3 half, float density, float friction);
 
 #endif

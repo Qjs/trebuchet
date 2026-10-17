@@ -8,8 +8,11 @@
 
 #define CASTLE_MAX_BLOCKS 64
 
+/* One box of the castle. Several blocks may share a body (a compound piece);
+ * local places the box within its body. */
 typedef struct CastleBlock {
     b3BodyId body;
+    b3Transform local;
     b3Vec3 half;
     b3Vec3 start_pos;
 } CastleBlock;

@@ -388,9 +388,14 @@ authoritative where it differs from the sections above.
 - **Aim yaw nudge**: rotates the whole braced rig kinematically
   (`b3Body_SetTransform` about the chassis center, 0.4 rad/s) instead of
   applying torque, because braked wheels make torque-based yaw unreliable.
-- **Castle block**: half extents (2.5, 6, 2.5) and density 4 kg/m³, chosen from
-  a measured table (header of `src/world/castle.c`) so both 30 m/s and 35 m/s
-  hits topple it. Density is a tuning knob covered by a test.
+- **Castle keep**: one compound body made of a square shaft, half extents
+  (2, 6, 2) at density 2, under an overhanging crown, half extents (3, 1, 3) at
+  density 4. The heavy top raises the center of mass. The old solid
+  5×12×5 block fell to only 14 of 48 realistic hits (descending, low, or off
+  center). This keep falls to 46 of 48, and still survives a level 15 m/s hit.
+  The measured table is in the header of `src/world/castle.c`. A
+  `CastleBlock` carries a `local` transform, so several boxes can share one
+  body.
 - **Launch elevation**: the launch elevation is 90° minus the arm release
   angle. The HUD shows Elevation while aiming, and W raises it.
 - **TREB_CAPTURE**: dev hook. When the `TREB_CAPTURE` environment variable
