@@ -57,6 +57,12 @@ void test_match_sunk_during_flight_loses(void);
 void test_match_brace_ignored_while_firing(void);
 void test_match_brace_ignored_while_flight(void);
 void test_integration_trebuchet_and_castle_hold_still_on_island(void);
+void test_shot_log_begin_clears_previous_shot(void);
+void test_shot_log_sample_kinematics_and_energy(void);
+void test_shot_log_ignores_samples_after_end(void);
+void test_shot_log_stops_at_capacity(void);
+void test_shot_log_clear_empties_and_stops(void);
+void test_island_map_uv_hits_texel_centers(void);
 /* @@DECLS@@ */
 
 int main(void) {
@@ -111,6 +117,12 @@ int main(void) {
     RUN_TEST(test_match_brace_ignored_while_firing);
     RUN_TEST(test_match_brace_ignored_while_flight);
     RUN_TEST(test_integration_trebuchet_and_castle_hold_still_on_island);
+    RUN_TEST(test_shot_log_begin_clears_previous_shot);
+    RUN_TEST(test_shot_log_sample_kinematics_and_energy);
+    RUN_TEST(test_shot_log_ignores_samples_after_end);
+    RUN_TEST(test_shot_log_stops_at_capacity);
+    RUN_TEST(test_shot_log_clear_empties_and_stops);
+    RUN_TEST(test_island_map_uv_hits_texel_centers);
     /* @@RUNS@@ */
     return UNITY_END();
 }

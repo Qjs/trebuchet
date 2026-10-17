@@ -162,3 +162,9 @@ TerrainDesc island_terrain_desc(const Island *is) {
         .max_height = is->params.height_m + 1.0f,
     };
 }
+
+void island_map_uv(const Island *is, float x, float z, float *u, float *v) {
+    float n = (float)is->params.grid_n;
+    *u = ((x - is->origin_x) / is->spacing + 0.5f) / n;
+    *v = ((z - is->origin_z) / is->spacing + 0.5f) / n;
+}

@@ -34,5 +34,7 @@ float island_height_at(const Island *is, float x, float z);
 bool island_is_land(const Island *is, float x, float z);
 void island_flatten_pad(Island *is, float x, float z, float radius, float height);
 TerrainDesc island_terrain_desc(const Island *is);
+/* Minimap texture coordinates in [0,1] (u along +x, v along +z); grid points land on texel centers. */
+void island_map_uv(const Island *is, float x, float z, float *u, float *v);
 
 #endif

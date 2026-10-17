@@ -85,3 +85,19 @@ void test_island_terrain_desc_matches_grid(void) {
     TEST_ASSERT_FLOAT_WITHIN(1e-4f, -0.5f * ip.size_m, d.origin.x);
     island_free(&is);
 }
+
+void test_island_map_uv_hits_texel_centers(void) {
+    Island is = {0};
+    is.params.grid_n = 5;
+    is.spacing = 10.0f;
+    is.origin_x = -20.0f;
+    is.origin_z = -20.0f;
+    float u = 0.0f;
+    float v = 0.0f;
+    island_map_uv(&is, -20.0f, -20.0f, &u, &v); /* grid point (0,0): center of texel 0 */
+    TEST_ASSERT_FLOAT_WITHIN(1e-6f, 0.1f, u);
+    TEST_ASSERT_FLOAT_WITHIN(1e-6f, 0.1f, v);
+    island_map_uv(&is, 0.0f, 20.0f, &u, &v); /* grid point (2,4) */
+    TEST_ASSERT_FLOAT_WITHIN(1e-6f, 0.5f, u);
+    TEST_ASSERT_FLOAT_WITHIN(1e-6f, 0.9f, v);
+}

@@ -11,7 +11,9 @@
 extern "C" {
 #endif
 
+#include "world/island.h"
 #include "world/match.h"
+#include "world/shot_log.h"
 #include "world/trebuchet.h"
 
 typedef struct HudModel {
@@ -24,6 +26,18 @@ typedef struct HudModel {
     bool charging;
     float elevation_deg; /* launch elevation = 90 deg - arm release angle */
     bool world_error;    /* no playable island: only the error overlay and debug panel are drawn */
+
+    /* Minimap (skipped when island is NULL or minimap_tex is 0) */
+    const Island *island;
+    unsigned int minimap_tex;
+    b3Vec3 treb_pos;
+    float treb_yaw; /* trebuchet_yaw convention: atan2(forward.x, forward.z) */
+    b3Vec3 castle_pos;
+    bool stone_in_flight;
+    b3Vec3 stone_pos;
+
+    /* Shot graph: the latest shot's flight record (skipped when NULL or nearly empty) */
+    const ShotLog *shot;
 } HudModel;
 
 typedef struct HudDebug {

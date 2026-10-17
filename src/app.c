@@ -7,12 +7,14 @@
 #include "render/gl.h"
 #include "render/mat4.h"
 #include "render/meshgen.h"
+#include "render/minimap.h"
 #include "render/renderer.h"
 #include "ui/hud.h"
 #include "world/castle.h"
 #include "world/island.h"
 #include "world/match.h"
 #include "world/placement.h"
+#include "world/shot_log.h"
 #include "world/trebuchet.h"
 
 #include <SDL3/SDL.h>
@@ -48,6 +50,7 @@ struct App {
     Mesh sphere;
     Mesh water;
     Mesh terrain;
+    unsigned int minimap_tex;
     ChaseCamera camera;
     InputState input;
     HudDebug debug;
@@ -57,6 +60,7 @@ struct App {
     Castle castle;
     Trebuchet treb;
     Match match;
+    ShotLog shot;
     bool world_live;
     uint32_t last_seed; /* last seed app_new_match tried; R retries last_seed + 1 after a failure */
     float accumulator;
@@ -91,6 +95,7 @@ static void app_free_world(App *a) {
     physics_shutdown(&a->physics);
     island_free(&a->island);
     renderer_free_mesh(&a->terrain);
+    minimap_free(&a->minimap_tex);
     a->world_live = false;
 }
 
@@ -125,6 +130,8 @@ static bool app_new_match(App *a, uint32_t seed) {
                         a->island.sea_level - 1.0f);
         match_start(&a->match, seed);
         a->terrain = upload_and_free(v, n);
+        a->minimap_tex = minimap_upload(&a->island); /* 0 on failure: the minimap is just skipped */
+        shot_log_clear(&a->shot);
         a->debug.seed_input = (int)seed;
         a->camera.snapped = false;
         a->accumulator = 0.0f;
@@ -137,6 +144,20 @@ static bool app_new_match(App *a, uint32_t seed) {
     a->last_seed = seed - 1u;
     fprintf(stderr, "failed to generate a playable island after %d seeds\n", MAX_SEED_ATTEMPTS);
     return false;
+}
+
+/* Called after each physics step: a release starts a new flight record, which samples until the stone despawns. */
+static void record_shot(App *a) {
+    const Trebuchet *t = &a->treb;
+    if (t->just_released) {
+        float g = -b3World_GetGravity(a->physics.world).y;
+        shot_log_begin(&a->shot, b3Body_GetMass(t->stone), g, PHYSICS_DT);
+    }
+    if (t->stone_in_flight) {
+        shot_log_record(&a->shot, b3Body_GetPosition(t->stone), b3Body_GetLinearVelocity(t->stone));
+    } else {
+        shot_log_end(&a->shot);
+    }
 }
 
 static void update_world(App *a, float dt) {
@@ -182,6 +203,7 @@ static void update_world(App *a, float dt) {
         trebuchet_apply_input(&a->treb, &ti, PHYSICS_DT);
         physics_step(&a->physics, PHYSICS_DT);
         trebuchet_update(&a->treb, PHYSICS_DT);
+        record_shot(a);
         mi.stone_released |= a->treb.just_released;
         mi.castle_toppled |= castle_is_toppled(&a->castle);
         a->accumulator -= PHYSICS_DT;
@@ -273,6 +295,14 @@ static HudModel hud_model(const App *a) {
         .power = a->power,
         .charging = a->charging,
         .elevation_deg = 90.0f - a->treb.release_angle * (180.0f / B3_PI),
+        .island = &a->island,
+        .minimap_tex = a->minimap_tex,
+        .treb_pos = c,
+        .treb_yaw = trebuchet_yaw(&a->treb),
+        .castle_pos = a->placement.castle_base,
+        .stone_in_flight = a->treb.stone_in_flight,
+        .stone_pos = a->treb.stone_in_flight ? b3Body_GetPosition(a->treb.stone) : c,
+        .shot = &a->shot,
     };
 }
 

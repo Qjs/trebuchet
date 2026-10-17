@@ -11,4 +11,7 @@ Vertex *meshgen_sphere(int slices, int stacks, int *count); /* radius 1, white *
 Vertex *meshgen_terrain(const Island *is, int *count);   /* colored by height band */
 Vertex *meshgen_water(float half_size, float y, int *count);
 
+/* Terrain color for a height in meters (sand, grass, rock, snow bands); shared with the minimap. */
+b3Vec3 meshgen_band_color(float h);
+
 #endif
