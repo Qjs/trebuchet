@@ -7,6 +7,7 @@
 #include "implot.h"
 
 #include <math.h>
+#include <stdio.h>
 
 static const float MARGIN = 12.0f;
 static const float MAP_SIZE = 200.0f;
@@ -58,11 +59,33 @@ static void status_window(const HudModel *m) {
     ImGui::SetNextWindowBgAlpha(0.6f);
     if (ImGui::Begin("status", nullptr, flags)) {
         ImGui::Text("%s", match_state_name(m->state));
-        ImGui::Text("Stones: %d", m->ammo);
+        if (m->cargo) {
+            ImGui::Text("Cargo: %d/%d", m->cargo->count, m->cargo->capacity);
+            if (m->cargo->count > 0) {
+                char line[CARGO_MAX * 12 + 8];
+                int n = 0;
+                for (int i = 0; i < m->cargo->count && n < static_cast<int>(sizeof line); ++i) {
+                    const bool sel = i == m->cargo->selected;
+                    n += snprintf(line + n, sizeof line - static_cast<size_t>(n), i ? " %s%.0f%s" : "%s%.0f%s",
+                                  sel ? "[" : "", static_cast<double>(m->cargo->mass[i]), sel ? "]" : "");
+                }
+                ImGui::Text("%s kg", line);
+            }
+        }
         ImGui::Text("Castle: %.0f m", static_cast<double>(m->distance_m));
         ImGui::Text("Island seed: %u", m->seed);
         if (m->state == MATCH_AIMING || m->state == MATCH_FIRING) {
             ImGui::Separator();
+            if (m->selected_mass > 0.0f) {
+                const double v = static_cast<double>(m->predicted_speed);
+                const double ke = 0.5 * static_cast<double>(m->selected_mass) * v * v / 1000.0;
+                ImGui::Text("Stone: %.0f kg   v0 %.0f m/s   KE %.0f kJ", static_cast<double>(m->selected_mass), v, ke);
+                if (m->cargo && m->cargo->count > 1) {
+                    ImGui::TextDisabled("Q: next stone");
+                }
+            } else if (m->cargo && m->cargo->count == 0) {
+                ImGui::TextDisabled("No stones: drive and collect (E)");
+            }
             ImGui::Text("Elevation: %.0f deg (W/S)", static_cast<double>(m->elevation_deg));
             ImGui::ProgressBar(m->power, ImVec2(180.0f, 0.0f), m->state == MATCH_FIRING ? "Firing" : (m->charging ? "Power" : "Hold LMB"));
         } else if (m->state == MATCH_DRIVING) {
@@ -70,6 +93,53 @@ static void status_window(const HudModel *m) {
         }
     }
     ImGui::End();
+}
+
+static void label_at(ImDrawList *dl, ImVec2 center, const char *text, ImU32 col) {
+    const ImVec2 sz = ImGui::CalcTextSize(text);
+    const ImVec2 pad(4.0f, 2.0f);
+    const ImVec2 a = center - sz * 0.5f - pad;
+    dl->AddRectFilled(a, center + sz * 0.5f + pad, IM_COL32(0, 0, 0, 160), 4.0f);
+    dl->AddText(center - sz * 0.5f, col, text);
+}
+
+static void stone_labels(const HudModel *m) {
+    if (!m->scatter || !m->view_proj || (m->state != MATCH_DRIVING && m->state != MATCH_AIMING)) {
+        return;
+    }
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    const float *vp = m->view_proj;
+    for (int i = 0; i < m->scatter->stone_count; ++i) {
+        const ScatterStone &st = m->scatter->stones[i];
+        const float dx = st.pos.x - m->treb_pos.x;
+        const float dz = st.pos.z - m->treb_pos.z;
+        if (dx * dx + dz * dz > m->pickup_radius * m->pickup_radius) {
+            continue;
+        }
+        const float x = st.pos.x;
+        const float y = st.pos.y + 1.2f;
+        const float z = st.pos.z;
+        const float w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+        if (w <= 0.0f) {
+            continue;
+        }
+        const float nx = (vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w;
+        const float ny = (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w;
+        const ImVec2 pt((nx * 0.5f + 0.5f) * disp.x, (1.0f - (ny * 0.5f + 0.5f)) * disp.y);
+        const bool nearest = i == m->nearest_stone;
+        char buf[48];
+        snprintf(buf, sizeof buf, "%.0f kg", static_cast<double>(st.mass));
+        label_at(dl, pt, buf, nearest ? IM_COL32(255, 220, 60, 255) : IM_COL32(255, 255, 255, 255));
+        if (nearest && m->cargo) {
+            if (cargo_is_full(m->cargo)) {
+                snprintf(buf, sizeof buf, "Cargo full %d/%d", m->cargo->count, m->cargo->capacity);
+            } else {
+                snprintf(buf, sizeof buf, "E: pick up");
+            }
+            label_at(dl, pt - ImVec2(0.0f, ImGui::GetTextLineHeight() + 8.0f), buf, IM_COL32(255, 255, 255, 255));
+        }
+    }
 }
 
 static void result_overlay(const HudModel *m) {
@@ -133,6 +203,11 @@ static void minimap_window(const HudModel *m) {
             const b3Vec3 a = s->samples[i - 1].pos;
             const b3Vec3 b = s->samples[i].pos;
             dl->AddLine(map_point(m, o, a.x, a.z), map_point(m, o, b.x, b.z), COL_TRAIL, 1.5f);
+        }
+
+        for (int i = 0; m->scatter && i < m->scatter->stone_count; ++i) {
+            const b3Vec3 sp = m->scatter->stones[i].pos;
+            dl->AddCircleFilled(map_point(m, o, sp.x, sp.z), 2.5f, IM_COL32(200, 200, 200, 255));
         }
 
         ImVec2 c = map_point(m, o, m->castle_pos.x, m->castle_pos.z);
@@ -254,6 +329,7 @@ void hud_frame(const HudModel *m, HudDebug *debug) {
     } else {
         status_window(m);
         minimap_window(m);
+        stone_labels(m);
         shot_graph_window(m);
         result_overlay(m);
     }

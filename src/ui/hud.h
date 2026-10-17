@@ -14,13 +14,13 @@ extern "C" {
 #include "world/cargo.h"
 #include "world/island.h"
 #include "world/match.h"
+#include "world/scatter.h"
 #include "world/shot_log.h"
 #include "world/trebuchet.h"
 
 typedef struct HudModel {
     MatchState state;
     LoseReason lose_reason;
-    int ammo; /* unloaded + loaded */
     uint32_t seed;
     float distance_m;
     float power;
@@ -36,6 +36,14 @@ typedef struct HudModel {
     b3Vec3 castle_pos;
     bool stone_in_flight;
     b3Vec3 stone_pos;
+
+    const Cargo *cargo;     /* NULL on the error frame */
+    const Scatter *scatter; /* minimap stones + labels */
+    const float *view_proj; /* column-major 4x4 for projecting labels; NULL = no labels */
+    float pickup_radius;
+    int nearest_stone;      /* -1 none */
+    float selected_mass;    /* stone on the arm (aiming), 0 none */
+    float predicted_speed;  /* m/s at full power for the selected stone, 0 none */
 
     /* Shot graph: the latest shot's flight record (skipped when NULL or nearly empty) */
     const ShotLog *shot;

@@ -370,14 +370,13 @@ static void draw_water(App *a) {
     renderer_draw(&a->renderer, &a->water, model, COLOR_WATER);
 }
 
-static HudModel hud_model(const App *a) {
+static HudModel hud_model(const App *a, const float *view_proj) {
     b3Vec3 c = b3Body_GetPosition(a->treb.chassis);
     float dx = a->placement.castle_base.x - c.x;
     float dz = a->placement.castle_base.z - c.z;
     return (HudModel){
         .state = a->match.state,
         .lose_reason = a->match.lose_reason,
-        .ammo = a->cargo.count,
         .seed = a->match.seed,
         .distance_m = sqrtf(dx * dx + dz * dz),
         .power = a->power,
@@ -391,6 +390,14 @@ static HudModel hud_model(const App *a) {
         .stone_in_flight = a->treb.stone_in_flight,
         .stone_pos = a->treb.stone_in_flight ? b3Body_GetPosition(a->treb.stone) : c,
         .shot = &a->shot,
+        .cargo = &a->cargo,
+        .scatter = &a->scatter,
+        .view_proj = view_proj,
+        .pickup_radius = a->treb.spec.pickup_radius,
+        .nearest_stone = a->nearest_stone,
+        .selected_mass = a->treb.stone_loaded ? a->treb.stone_mass : 0.0f,
+        .predicted_speed =
+            a->treb.stone_loaded ? b3Length(trebuchet_predict_release_velocity(&a->treb, 1.0f)) : 0.0f,
     };
 }
 
@@ -451,7 +458,7 @@ static bool render_frame(App *a, float dt) {
     draw_pickup_ring(a);
     draw_water(a);
 
-    HudModel hm = hud_model(a);
+    HudModel hm = hud_model(a, vp);
     return finish_frame(a, &hm, w, h);
 }
 
