@@ -177,6 +177,21 @@ void test_trebuchet_preview_tracks_stone_mass(void) {
     }
 }
 
+void test_trebuchet_cannot_unload_while_swinging(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 157.0f));
+    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
+    treb_step(&p, &t, &brace);
+    TEST_ASSERT_EQUAL_INT(ARM_SWINGING, t.arm_state);
+    TEST_ASSERT_FALSE(trebuchet_unload_stone(&t));
+    TEST_ASSERT_TRUE(t.stone_loaded);
+    physics_shutdown(&p);
+}
+
 void test_trebuchet_fire_requires_loaded_stone(void) {
     Physics p;
     Trebuchet t;

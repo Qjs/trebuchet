@@ -19,6 +19,7 @@ void test_trebuchet_brace_holds_position(void);
 void test_trebuchet_arm_rests_at_cocked_angle(void);
 void test_trebuchet_loads_stone_of_requested_mass(void);
 void test_trebuchet_unload_removes_stone(void);
+void test_trebuchet_cannot_unload_while_swinging(void);
 void test_trebuchet_preview_tracks_stone_mass(void);
 void test_trebuchet_fire_requires_loaded_stone(void);
 void test_trebuchet_full_power_throw_lands_far(void);
@@ -86,6 +87,7 @@ int main(void) {
     RUN_TEST(test_trebuchet_arm_rests_at_cocked_angle);
     RUN_TEST(test_trebuchet_loads_stone_of_requested_mass);
     RUN_TEST(test_trebuchet_unload_removes_stone);
+    RUN_TEST(test_trebuchet_cannot_unload_while_swinging);
     RUN_TEST(test_trebuchet_preview_tracks_stone_mass);
     RUN_TEST(test_trebuchet_fire_requires_loaded_stone);
     RUN_TEST(test_trebuchet_full_power_throw_lands_far);

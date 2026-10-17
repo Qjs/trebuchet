@@ -207,8 +207,9 @@ static void update_world(App *a, float dt) {
             clampf(a->treb.release_angle - fwd * AIM_ANGLE_RATE * dt, TREB_RELEASE_MIN, TREB_RELEASE_MAX);
         ti.aim_yaw_nudge = side;
         if (in->q_pressed && a->cargo.count > 1 && a->treb.stone_loaded && !a->charging) {
-            trebuchet_unload_stone(&a->treb);
-            cargo_cycle(&a->cargo);
+            if (trebuchet_unload_stone(&a->treb)) {
+                cargo_cycle(&a->cargo);
+            }
         }
         if (in->lmb_down) {
             a->charging = true;
