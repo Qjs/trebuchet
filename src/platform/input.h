@@ -8,6 +8,8 @@ typedef struct InputState {
     bool key_w, key_a, key_s, key_d; /* held */
     bool space_pressed;              /* edges, cleared each frame */
     bool r_pressed;
+    bool q_pressed; /* cycle cargo */
+    bool e_pressed;
     bool f1_pressed;
     bool lmb_down; /* held */
     bool rmb_down;

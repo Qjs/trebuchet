@@ -11,6 +11,7 @@
 extern "C" {
 #endif
 
+#include "world/cargo.h"
 #include "world/island.h"
 #include "world/match.h"
 #include "world/shot_log.h"

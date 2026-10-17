@@ -238,9 +238,9 @@ static void debug_window(HudDebug *d) {
         ImGui::SliderFloat("Arm length", &d->spec.arm_length, 4.0f, 14.0f);
         ImGui::SliderFloat("Motor torque", &d->spec.motor_torque, 40000.0f, 400000.0f, "%.0f");
         ImGui::SliderFloat("Max arm speed", &d->spec.max_arm_speed, 2.0f, 12.0f);
-        ImGui::SliderFloat("Stone radius", &d->spec.stone_radius, 0.1f, 0.6f);
         ImGui::SliderFloat("Stone density", &d->spec.stone_density, 500.0f, 8000.0f, "%.0f");
-        ImGui::SliderInt("Ammo", &d->spec.ammo, 1, 30);
+        ImGui::SliderInt("Cargo capacity", &d->spec.cargo_capacity, 1, CARGO_MAX);
+        ImGui::SliderFloat("Pickup radius", &d->spec.pickup_radius, 2.0f, 15.0f);
     }
     ImGui::End();
 }

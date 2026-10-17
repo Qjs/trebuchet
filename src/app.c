@@ -10,6 +10,7 @@
 #include "render/minimap.h"
 #include "render/renderer.h"
 #include "ui/hud.h"
+#include "world/cargo.h"
 #include "world/castle.h"
 #include "world/island.h"
 #include "world/match.h"
@@ -59,6 +60,7 @@ struct App {
     Placement placement;
     Castle castle;
     Trebuchet treb;
+    Cargo cargo;
     Match match;
     ShotLog shot;
     bool world_live;
@@ -128,6 +130,11 @@ static bool app_new_match(App *a, uint32_t seed) {
         castle_build(&a->castle, &a->physics, seed, a->placement.castle_base);
         trebuchet_build(&a->treb, &a->physics, &a->debug.spec, a->placement.treb_pos, a->placement.treb_yaw,
                         a->island.sea_level - 1.0f);
+        cargo_init(&a->cargo, a->debug.spec.cargo_capacity);
+        /* Interim until island stones exist (scatter task): pre-filled cargo. */
+        for (int i = 0; i < 3; ++i) {
+            cargo_add(&a->cargo, 157.0f);
+        }
         match_start(&a->match, seed);
         a->terrain = upload_and_free(v, n);
         a->minimap_tex = minimap_upload(&a->island); /* 0 on failure: the minimap is just skipped */
@@ -160,6 +167,18 @@ static void record_shot(App *a) {
     }
 }
 
+/* While aiming, the arm carries the selected cargo stone; it stays in the cargo until released.
+ * Back in DRIVING it is unloaded (it is still in the cargo). */
+static void sync_loaded_stone(App *a) {
+    Trebuchet *t = &a->treb;
+    if (a->match.state == MATCH_DRIVING && t->stone_loaded) {
+        trebuchet_unload_stone(t);
+    } else if (a->match.state == MATCH_AIMING && !t->stone_loaded && !t->stone_in_flight &&
+               a->cargo.count > 0) {
+        trebuchet_load_stone(t, cargo_selected_mass(&a->cargo)); /* no-op until the arm is cocked */
+    }
+}
+
 static void update_world(App *a, float dt) {
     const InputState *in = &a->input;
     MatchState s = a->match.state;
@@ -187,6 +206,10 @@ static void update_world(App *a, float dt) {
         a->treb.release_angle =
             clampf(a->treb.release_angle - fwd * AIM_ANGLE_RATE * dt, TREB_RELEASE_MIN, TREB_RELEASE_MAX);
         ti.aim_yaw_nudge = side;
+        if (in->q_pressed && a->cargo.count > 1 && a->treb.stone_loaded && !a->charging) {
+            trebuchet_unload_stone(&a->treb);
+            cargo_cycle(&a->cargo);
+        }
         if (in->lmb_down) {
             a->charging = true;
             a->power = fminf(a->power + dt / POWER_CHARGE_SECONDS, 1.0f);
@@ -204,6 +227,9 @@ static void update_world(App *a, float dt) {
         physics_step(&a->physics, PHYSICS_DT);
         trebuchet_update(&a->treb, PHYSICS_DT);
         record_shot(a);
+        if (a->treb.just_released) {
+            cargo_take_selected(&a->cargo);
+        }
         mi.stone_released |= a->treb.just_released;
         mi.castle_toppled |= castle_is_toppled(&a->castle);
         a->accumulator -= PHYSICS_DT;
@@ -214,13 +240,11 @@ static void update_world(App *a, float dt) {
     }
 
     mi.stone_active = a->treb.stone_in_flight;
-    mi.ammo_left = a->treb.ammo + (a->treb.stone_loaded ? 1 : 0);
+    mi.ammo_left = a->cargo.count;
     mi.trebuchet_sunk = trebuchet_is_sunk(&a->treb);
     match_update(&a->match, &mi, dt);
 
-    if (a->match.state == MATCH_DRIVING || a->match.state == MATCH_AIMING) {
-        trebuchet_load_stone(&a->treb); /* no-op unless cocked, empty and ammo left */
-    }
+    sync_loaded_stone(a);
 }
 
 static void draw_part(App *a, const Mesh *m, b3Transform body, b3Transform local, b3Vec3 scale,
@@ -247,14 +271,14 @@ static void draw_world(App *a) {
                   wheel ? COLOR_WHEEL : COLOR_WOOD);
     }
     if (B3_IS_NON_NULL(a->treb.stone)) {
-        float r = a->treb.spec.stone_radius;
+        float r = a->treb.stone_radius;
         draw_part(a, &a->sphere, b3Body_GetTransform(a->treb.stone), b3Transform_identity, (b3Vec3){r, r, r},
                   COLOR_ROCK);
     }
 }
 
 static void draw_arc(App *a) {
-    if (a->match.state != MATCH_AIMING) {
+    if (a->match.state != MATCH_AIMING || !a->treb.stone_loaded) {
         return;
     }
     float power = a->charging ? fmaxf(a->power, 0.2f) : 1.0f;
@@ -289,7 +313,7 @@ static HudModel hud_model(const App *a) {
     return (HudModel){
         .state = a->match.state,
         .lose_reason = a->match.lose_reason,
-        .ammo = a->treb.ammo + (a->treb.stone_loaded ? 1 : 0),
+        .ammo = a->cargo.count,
         .seed = a->match.seed,
         .distance_m = sqrtf(dx * dx + dz * dz),
         .power = a->power,

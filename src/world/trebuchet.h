@@ -19,9 +19,9 @@ typedef struct TrebuchetSpec {
     float arm_length;    /* m; the throwing side is 0.75 * arm_length */
     float motor_torque;  /* N*m, arm motor */
     float max_arm_speed; /* rad/s at power 1.0 */
-    float stone_radius;  /* m */
     float stone_density; /* kg/m^3 */
-    int ammo;
+    int cargo_capacity;  /* stones the cargo holds */
+    float pickup_radius; /* m, stone pickup range */
 } TrebuchetSpec;
 
 typedef struct TrebuchetInput {
@@ -63,7 +63,8 @@ typedef struct Trebuchet {
     bool just_released;   /* true only for the update in which release happened */
     b3Vec3 release_velocity;
     float stone_age;
-    int ammo;             /* stones not yet loaded */
+    float stone_mass;     /* kg, stone on the arm or in flight */
+    float stone_radius;   /* m, matching stone_mass */
     float kill_y;         /* stones despawn below this; the chassis is sunk below kill_y + TREB_SUNK_MARGIN */
 } Trebuchet;
 
@@ -77,7 +78,11 @@ void trebuchet_apply_input(Trebuchet *t, const TrebuchetInput *in, float dt);
 /* Call after each physics step. */
 void trebuchet_update(Trebuchet *t, float dt);
 
-bool trebuchet_load_stone(Trebuchet *t);
+float trebuchet_stone_radius(const TrebuchetSpec *spec, float mass);
+/* Welds a stone of the given mass to the arm tip; false if loaded, in flight, uncocked or mass <= 0. */
+bool trebuchet_load_stone(Trebuchet *t, float mass);
+/* Removes a loaded stone while the arm is cocked. */
+bool trebuchet_unload_stone(Trebuchet *t);
 bool trebuchet_fire(Trebuchet *t, float power);
 
 float trebuchet_arm_angle(const Trebuchet *t);

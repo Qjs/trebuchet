@@ -114,18 +114,67 @@ void test_trebuchet_arm_rests_at_cocked_angle(void) {
     physics_shutdown(&p);
 }
 
-void test_trebuchet_load_consumes_ammo(void) {
+void test_trebuchet_loads_stone_of_requested_mass(void) {
     Physics p;
     Trebuchet t;
     treb_setup(&p, &t, 200.0f);
     TrebuchetInput brace = {.brace = true};
     treb_sim(&p, &t, &brace, 1.0f);
-    int before = t.ammo;
-    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
-    TEST_ASSERT_TRUE(t.stone_loaded);
-    TEST_ASSERT_EQUAL_INT(before - 1, t.ammo);
-    TEST_ASSERT_FALSE(trebuchet_load_stone(&t)); /* already loaded */
+    TEST_ASSERT_FALSE(trebuchet_load_stone(&t, 0.0f));
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 250.0f));
+    TEST_ASSERT_FLOAT_WITHIN(2.5f, 250.0f, b3Body_GetMass(t.stone));
+    TEST_ASSERT_EQUAL_FLOAT(250.0f, t.stone_mass);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, trebuchet_stone_radius(&t.spec, 250.0f), t.stone_radius);
+    TEST_ASSERT_FALSE(trebuchet_load_stone(&t, 100.0f)); /* already loaded */
     physics_shutdown(&p);
+}
+
+void test_trebuchet_unload_removes_stone(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_FALSE(trebuchet_unload_stone(&t)); /* nothing loaded */
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 150.0f));
+    TEST_ASSERT_TRUE(trebuchet_unload_stone(&t));
+    TEST_ASSERT_FALSE(t.stone_loaded);
+    TEST_ASSERT_TRUE(B3_IS_NULL(t.stone));
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 300.0f)); /* can load again */
+    physics_shutdown(&p);
+}
+
+/* Measured release speed vs. the energy-model preview over the mass / release angle / power grid. */
+void test_trebuchet_preview_tracks_stone_mass(void) {
+    static const float MASSES[] = {60.0f, 150.0f, 250.0f, 400.0f};
+    static const float RELEASE_DEG[] = {30.0f, 45.0f, 60.0f};
+    static const float POWERS[] = {0.6f, 1.0f};
+    for (int mi = 0; mi < 4; ++mi) {
+        for (int ri = 0; ri < 3; ++ri) {
+            for (int pi = 0; pi < 2; ++pi) {
+                Physics p;
+                Trebuchet t;
+                treb_setup(&p, &t, 400.0f);
+                t.release_angle = TREB_DEG(RELEASE_DEG[ri]);
+                TrebuchetInput brace = {.brace = true};
+                treb_sim(&p, &t, &brace, 1.0f);
+                TEST_ASSERT_TRUE(trebuchet_load_stone(&t, MASSES[mi]));
+                treb_sim(&p, &t, &brace, 0.5f);
+                float predicted = b3Length(trebuchet_predict_release_velocity(&t, POWERS[pi]));
+                TEST_ASSERT_TRUE(trebuchet_fire(&t, POWERS[pi]));
+                float measured = -1.0f;
+                for (int i = 0; i < 300 && measured < 0.0f; ++i) {
+                    treb_step(&p, &t, &brace);
+                    if (t.just_released) {
+                        measured = b3Length(t.release_velocity);
+                    }
+                }
+                TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, measured);
+                TEST_ASSERT_FLOAT_WITHIN(0.10f * measured, measured, predicted);
+                physics_shutdown(&p);
+            }
+        }
+    }
 }
 
 void test_trebuchet_fire_requires_loaded_stone(void) {
@@ -142,7 +191,7 @@ void test_trebuchet_full_power_throw_lands_far(void) {
     treb_setup(&p, &t, 600.0f);
     TrebuchetInput brace = {.brace = true};
     treb_sim(&p, &t, &brace, 1.0f);
-    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 157.0f));
     treb_sim(&p, &t, &brace, 0.5f);
     b3Vec3 start = b3Body_GetPosition(t.chassis);
     b3Vec3 predicted = trebuchet_predict_release_velocity(&t, 1.0f);
@@ -173,7 +222,7 @@ void test_trebuchet_braced_throw_keeps_chassis_still(void) {
     treb_setup(&p, &t, 600.0f);
     TrebuchetInput brace = {.brace = true};
     treb_sim(&p, &t, &brace, 1.0f);
-    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 157.0f));
     treb_sim(&p, &t, &brace, 0.5f);
     b3Vec3 before = b3Body_GetPosition(t.chassis);
     TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
@@ -190,31 +239,13 @@ void test_trebuchet_stone_despawns_and_arm_recocks(void) {
     treb_setup(&p, &t, 600.0f);
     TrebuchetInput brace = {.brace = true};
     treb_sim(&p, &t, &brace, 1.0f);
-    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 157.0f));
     TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
     treb_sim(&p, &t, &brace, 10.0f);
     TEST_ASSERT_FALSE(t.stone_in_flight);
     TEST_ASSERT_TRUE(B3_IS_NULL(t.stone));
     TEST_ASSERT_EQUAL_INT(ARM_COCKED, t.arm_state);
-    TEST_ASSERT_TRUE(trebuchet_load_stone(&t)); /* can load the next one */
-    physics_shutdown(&p);
-}
-
-void test_trebuchet_cannot_load_without_ammo(void) {
-    Physics p;
-    Trebuchet t;
-    physics_init(&p);
-    TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 600.0f));
-    TrebuchetSpec spec = trebuchet_default_spec();
-    spec.ammo = 1;
-    trebuchet_build(&t, &p, &spec, (b3Vec3){0.0f, 1.3f, 0.0f}, 0.0f, -20.0f);
-    TrebuchetInput brace = {.brace = true};
-    treb_sim(&p, &t, &brace, 1.0f);
-    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
-    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
-    treb_sim(&p, &t, &brace, 10.0f);
-    TEST_ASSERT_EQUAL_INT(0, t.ammo);
-    TEST_ASSERT_FALSE(trebuchet_load_stone(&t));
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 157.0f)); /* can load the next one */
     physics_shutdown(&p);
 }
 

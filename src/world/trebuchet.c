@@ -41,6 +41,8 @@ static const float ARM_RESET_SPEED = 1.5f;
 static const float ARM_HOLD_GAIN = 4.0f;
 static const float ARM_COCKED_TOLERANCE = 0.03f;
 static const float THROW_FRACTION = 0.75f;
+static const float ARM_EFFICIENCY = 0.85f; /* share of motor work reaching arm + stone; fitted (preview test) */
+static const float CW_HALF = 0.5f;         /* counterweight cube half extent, m (matches trebuchet_build) */
 
 static const float STONE_LIFETIME = 8.0f;
 static const int TREB_GROUP = -1; /* rig parts never collide with each other */
@@ -98,9 +100,9 @@ TrebuchetSpec trebuchet_default_spec(void) {
         .arm_length = 8.0f,
         .motor_torque = 160000.0f,
         .max_arm_speed = 6.5f,
-        .stone_radius = 0.25f,
+        .cargo_capacity = 3,
+        .pickup_radius = 6.0f,
         .stone_density = 2400.0f,
-        .ammo = 10,
     };
 }
 
@@ -109,7 +111,6 @@ void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3
     *t = (Trebuchet){0};
     t->spec = *spec;
     t->world = p->world;
-    t->ammo = spec->ammo;
     t->kill_y = kill_y;
     t->release_angle = TREB_DEG(45.0f);
     t->arm_state = ARM_COCKED;
@@ -174,7 +175,7 @@ void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3
     t->arm = make_body(t->world, b3TransformPoint(cx, PIVOT), aq);
     add_box_part(t, t->arm, (b3Vec3){ARM_HALF_WIDTH, ARM_HALF_WIDTH, 0.5f * L},
                  (b3Vec3){0.0f, 0.0f, -0.25f * L}, ARM_DENSITY);
-    add_box_part(t, t->arm, (b3Vec3){0.5f, 0.5f, 0.5f}, (b3Vec3){0.0f, 0.0f, 0.25f * L}, ARM_DENSITY);
+    add_box_part(t, t->arm, (b3Vec3){CW_HALF, CW_HALF, CW_HALF}, (b3Vec3){0.0f, 0.0f, 0.25f * L}, ARM_DENSITY);
 
     b3RevoluteJointDef rd = b3DefaultRevoluteJointDef();
     rd.base.bodyIdA = t->chassis;
@@ -296,8 +297,12 @@ void trebuchet_update(Trebuchet *t, float dt) {
     }
 }
 
-bool trebuchet_load_stone(Trebuchet *t) {
-    if (t->ammo <= 0 || t->stone_loaded || t->stone_in_flight || t->arm_state != ARM_COCKED) {
+float trebuchet_stone_radius(const TrebuchetSpec *spec, float mass) {
+    return cbrtf(3.0f * mass / (4.0f * B3_PI * spec->stone_density));
+}
+
+bool trebuchet_load_stone(Trebuchet *t, float mass) {
+    if (mass <= 0.0f || t->stone_loaded || t->stone_in_flight || t->arm_state != ARM_COCKED) {
         return false;
     }
     b3Vec3 tip_local = {0.0f, 0.0f, -throw_length(t)};
@@ -308,7 +313,8 @@ bool trebuchet_load_stone(Trebuchet *t) {
     bd.isBullet = true;
     t->stone = b3CreateBody(t->world, &bd);
     b3ShapeDef sd = part_shape_def(t->spec.stone_density, 0.6f);
-    b3Sphere sphere = {{0.0f, 0.0f, 0.0f}, t->spec.stone_radius};
+    float radius = trebuchet_stone_radius(&t->spec, mass);
+    b3Sphere sphere = {{0.0f, 0.0f, 0.0f}, radius};
     b3CreateSphereShape(t->stone, &sd, &sphere);
 
     b3WeldJointDef wd = b3DefaultWeldJointDef();
@@ -319,7 +325,24 @@ bool trebuchet_load_stone(Trebuchet *t) {
     t->stone_weld = b3CreateWeldJoint(t->world, &wd);
 
     t->stone_loaded = true;
-    t->ammo -= 1;
+    t->stone_mass = mass;
+    t->stone_radius = radius;
+    return true;
+}
+
+bool trebuchet_unload_stone(Trebuchet *t) {
+    if (!t->stone_loaded || t->arm_state != ARM_COCKED) {
+        return false;
+    }
+    if (b3Joint_IsValid(t->stone_weld)) {
+        b3DestroyJoint(t->stone_weld, true);
+    }
+    t->stone_weld = b3_nullJointId;
+    if (b3Body_IsValid(t->stone)) {
+        b3DestroyBody(t->stone);
+    }
+    t->stone = b3_nullBodyId;
+    t->stone_loaded = false;
     return true;
 }
 
@@ -355,11 +378,42 @@ b3Vec3 trebuchet_predict_release_point(const Trebuchet *t) {
     return b3Body_GetWorldPoint(t->chassis, local);
 }
 
-/* Tip velocity omega * r * (0, cos a, sin a), assuming the arm reached its target speed. */
-b3Vec3 trebuchet_predict_release_velocity(const Trebuchet *t, float power) {
-    float w = clampf(power, 0.2f, 1.0f) * t->spec.max_arm_speed;
+/* Arm mass properties from the two box parts built in trebuchet_build: beam centered at -0.25L,
+ * counterweight cube at +0.25L. com_z is the center-of-mass offset toward the counterweight. */
+static void arm_mass_props(float L, float *mass, float *com_z, float *pivot_inertia) {
+    float w = 2.0f * ARM_HALF_WIDTH;
+    float s = 2.0f * CW_HALF;
+    float m_beam = ARM_DENSITY * w * w * L;
+    float m_cw = ARM_DENSITY * s * s * s;
+    float z_beam = -0.25f * L;
+    float z_cw = 0.25f * L;
+    *mass = m_beam + m_cw;
+    *com_z = (m_beam * z_beam + m_cw * z_cw) / *mass;
+    *pivot_inertia = m_beam * (L * L + w * w) / 12.0f + m_beam * z_beam * z_beam +
+                     m_cw * (s * s + s * s) / 12.0f + m_cw * z_cw * z_cw;
+}
+
+/* Energy model: motor work (eta * T * dtheta) plus counterweight drop, minus lifting the stone,
+ * becomes arm + stone kinetic energy; capped by the commanded arm speed. */
+static float predict_release_speed(const Trebuchet *t, float mass, float power) {
     float r = throw_length(t);
+    float cap = clampf(power, 0.2f, 1.0f) * t->spec.max_arm_speed;
+    float arm_mass = 0.0f;
+    float com = 0.0f;
+    float inertia = 0.0f;
+    arm_mass_props(t->spec.arm_length, &arm_mass, &com, &inertia);
+    float g = -b3World_GetGravity(t->world).y;
+    float lift = sinf(t->release_angle) - sinf(TREB_ARM_REST);
+    float e = ARM_EFFICIENCY * t->spec.motor_torque * (t->release_angle - TREB_ARM_REST) +
+              (arm_mass * com - mass * r) * g * lift;
+    float w = e > 0.0f ? sqrtf(2.0f * e / (inertia + mass * r * r)) : 0.0f;
+    return fminf(w, cap) * r;
+}
+
+/* Direction: tip velocity of the arm at the release angle; magnitude from the energy model. */
+b3Vec3 trebuchet_predict_release_velocity(const Trebuchet *t, float power) {
+    float speed = predict_release_speed(t, t->stone_mass, power);
     float a = t->release_angle;
-    b3Vec3 local = {0.0f, w * r * cosf(a), w * r * sinf(a)};
+    b3Vec3 local = {0.0f, speed * cosf(a), speed * sinf(a)};
     return b3RotateVector(b3Body_GetRotation(t->chassis), local);
 }
