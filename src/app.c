@@ -15,6 +15,7 @@
 #include "world/island.h"
 #include "world/match.h"
 #include "world/placement.h"
+#include "world/scatter.h"
 #include "world/shot_log.h"
 #include "world/trebuchet.h"
 
@@ -61,6 +62,8 @@ struct App {
     Castle castle;
     Trebuchet treb;
     Cargo cargo;
+    Scatter scatter;
+    int nearest_stone; /* index of the nearest stone in pickup range, or -1 */
     Match match;
     ShotLog shot;
     bool world_live;
@@ -112,6 +115,10 @@ static bool app_new_match(App *a, uint32_t seed) {
             island_free(&a->island);
             continue;
         }
+        if (!scatter_generate(&a->island, &a->placement, seed, &a->scatter)) {
+            island_free(&a->island);
+            continue;
+        }
         physics_init(&a->physics);
         TerrainDesc td = island_terrain_desc(&a->island);
         if (!physics_create_terrain(&a->physics, &td)) {
@@ -119,6 +126,7 @@ static bool app_new_match(App *a, uint32_t seed) {
             island_free(&a->island);
             continue;
         }
+        scatter_create_tree_bodies(&a->scatter, &a->physics);
         int n = 0;
         Vertex *v = meshgen_terrain(&a->island, &n);
         if (!v) {
@@ -131,10 +139,7 @@ static bool app_new_match(App *a, uint32_t seed) {
         trebuchet_build(&a->treb, &a->physics, &a->debug.spec, a->placement.treb_pos, a->placement.treb_yaw,
                         a->island.sea_level - 1.0f);
         cargo_init(&a->cargo, a->debug.spec.cargo_capacity);
-        /* Interim until island stones exist (scatter task): pre-filled cargo. */
-        for (int i = 0; i < 3; ++i) {
-            cargo_add(&a->cargo, 157.0f);
-        }
+        a->nearest_stone = -1;
         match_start(&a->match, seed);
         a->terrain = upload_and_free(v, n);
         a->minimap_tex = minimap_upload(&a->island); /* 0 on failure: the minimap is just skipped */
@@ -189,6 +194,13 @@ static void update_world(App *a, float dt) {
 
     MatchInput mi = {0};
     bool steerable = s == MATCH_DRIVING || s == MATCH_AIMING;
+    b3Vec3 chassis = b3Body_GetPosition(a->treb.chassis);
+    a->nearest_stone = steerable ? scatter_nearest_stone(&a->scatter, chassis, a->treb.spec.pickup_radius) : -1;
+    if (in->e_pressed && a->nearest_stone >= 0 && cargo_add(&a->cargo, a->scatter.stones[a->nearest_stone].mass)) {
+        scatter_remove_stone(&a->scatter, a->nearest_stone);
+        a->nearest_stone = scatter_nearest_stone(&a->scatter, chassis, a->treb.spec.pickup_radius);
+    }
+
     mi.brace_toggled = steerable && in->space_pressed;
     bool next_driving = steerable && ((s == MATCH_DRIVING) != mi.brace_toggled);
     bool next_aiming = s == MATCH_AIMING ? !mi.brace_toggled : (s == MATCH_DRIVING && mi.brace_toggled);
@@ -242,6 +254,7 @@ static void update_world(App *a, float dt) {
 
     mi.stone_active = a->treb.stone_in_flight;
     mi.ammo_left = a->cargo.count;
+    mi.stones_remaining = a->scatter.stone_count;
     mi.trebuchet_sunk = trebuchet_is_sunk(&a->treb);
     match_update(&a->match, &mi, dt);
 
