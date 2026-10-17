@@ -8,6 +8,7 @@ add_executable(treb_tests
     test_placement.c
     test_match.c
     test_shot_log.c
+    test_cargo.c
     test_integration.c
 )
 target_link_libraries(treb_tests PRIVATE treb_core unity::framework)

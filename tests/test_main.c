@@ -63,6 +63,11 @@ void test_shot_log_ignores_samples_after_end(void);
 void test_shot_log_stops_at_capacity(void);
 void test_shot_log_clear_empties_and_stops(void);
 void test_island_map_uv_hits_texel_centers(void);
+/* test_cargo.c */
+void test_cargo_respects_capacity(void);
+void test_cargo_capacity_is_clamped(void);
+void test_cargo_cycle_wraps(void);
+void test_cargo_take_selected_removes_and_clamps(void);
 /* @@DECLS@@ */
 
 int main(void) {
@@ -123,6 +128,10 @@ int main(void) {
     RUN_TEST(test_shot_log_stops_at_capacity);
     RUN_TEST(test_shot_log_clear_empties_and_stops);
     RUN_TEST(test_island_map_uv_hits_texel_centers);
+    RUN_TEST(test_cargo_respects_capacity);
+    RUN_TEST(test_cargo_capacity_is_clamped);
+    RUN_TEST(test_cargo_cycle_wraps);
+    RUN_TEST(test_cargo_take_selected_removes_and_clamps);
     /* @@RUNS@@ */
     return UNITY_END();
 }
