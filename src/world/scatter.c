@@ -158,6 +158,9 @@ bool scatter_generate(const Island *is, const Placement *pl, uint32_t seed, Scat
             continue;
         }
         bool ok = true;
+        for (int j = 0; j < out->stone_count && ok; ++j) {
+            ok = hdist(p, out->stones[j].pos) >= 1.5f;
+        }
         for (int j = 0; j < out->bush_count && ok; ++j) {
             ok = hdist(p, out->bushes[j].pos) >= 2.0f;
         }

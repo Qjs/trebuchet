@@ -161,6 +161,11 @@ static Vertex *unit_cone(int sides, int *count) {
         b3Vec3 b1 = {cosf(a1), 0.0f, sinf(a1)};
         push_tri(v, &n, apex, b0, b1, WHITE, FACE_OUTWARD);
         push_tri(v, &n, center, b1, b0, WHITE, FACE_OUTWARD);
+        for (int i = n - 3; i < n; ++i) { /* base cap faces down: FACE_OUTWARD cannot tell at centroid y == 0 */
+            v[i].normal[0] = 0.0f;
+            v[i].normal[1] = -1.0f;
+            v[i].normal[2] = 0.0f;
+        }
     }
     *count = n;
     return v;

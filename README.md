@@ -41,7 +41,7 @@ cmake --build build-web -j
 | RMB drag, wheel | orbit, zoom | orbit, zoom |
 | E | pick up nearby stone | pick up nearby stone |
 | Q | - | next stone in cargo |
-| R | next island (won) / retry (lost) | |
+| R | restart island (next island when won) | restart island |
 | F1 | debug panel | |
 
 ## Dev

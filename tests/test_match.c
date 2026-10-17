@@ -82,10 +82,54 @@ void test_match_flight_end_goes_collecting_when_island_has_stones(void) {
     to_flight(&m);
     MatchInput in = idle_input();
     in.ammo_left = 0;
-    in.stones_remaining = 4;
+    in.stones_remaining = 0;
     in.stone_active = false;
+    match_update(&m, &in, 2.0f); /* accumulates grace, still within it */
+    TEST_ASSERT_EQUAL_INT(MATCH_FLIGHT, m.state);
+    in.stones_remaining = 4;
     match_update(&m, &in, 0.016f);
     TEST_ASSERT_EQUAL_INT(MATCH_DRIVING, m.state);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, m.grace_timer);
+}
+
+void test_match_restart_allowed_in_driving_and_aiming(void) {
+    Match m;
+    match_start(&m, 5u);
+    TEST_ASSERT_TRUE(match_can_restart(&m));
+    MatchInput in = idle_input();
+    in.brace_toggled = true;
+    match_update(&m, &in, 0.016f);
+    TEST_ASSERT_EQUAL_INT(MATCH_AIMING, m.state);
+    TEST_ASSERT_TRUE(match_can_restart(&m));
+}
+
+void test_match_restart_blocked_in_firing_and_flight(void) {
+    Match m;
+    match_start(&m, 5u);
+    MatchInput in = idle_input();
+    in.brace_toggled = true;
+    match_update(&m, &in, 0.016f);
+    in = idle_input();
+    in.fire_pressed = true;
+    match_update(&m, &in, 0.016f);
+    TEST_ASSERT_EQUAL_INT(MATCH_FIRING, m.state);
+    TEST_ASSERT_FALSE(match_can_restart(&m));
+    in = idle_input();
+    in.stone_released = true;
+    in.stone_active = true;
+    match_update(&m, &in, 0.016f);
+    TEST_ASSERT_EQUAL_INT(MATCH_FLIGHT, m.state);
+    TEST_ASSERT_FALSE(match_can_restart(&m));
+}
+
+void test_match_restart_keeps_seed_unless_won(void) {
+    Match m;
+    match_start(&m, 5u);
+    TEST_ASSERT_EQUAL_UINT32(5u, match_next_seed(&m));
+    MatchInput in = idle_input();
+    in.brace_toggled = true;
+    match_update(&m, &in, 0.016f);
+    TEST_ASSERT_EQUAL_UINT32(5u, match_next_seed(&m));
 }
 
 void test_match_topple_during_grace_wins(void) {

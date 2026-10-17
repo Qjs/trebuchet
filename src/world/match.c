@@ -55,6 +55,10 @@ uint32_t match_next_seed(const Match *m) {
     return m->state == MATCH_WON ? m->seed + 1u : m->seed;
 }
 
+bool match_can_restart(const Match *m) {
+    return m->state != MATCH_FIRING && m->state != MATCH_FLIGHT;
+}
+
 const char *match_state_name(MatchState s) {
     switch (s) {
     case MATCH_DRIVING:

@@ -121,6 +121,7 @@ static bool app_new_match(App *a, uint32_t seed) {
             continue;
         }
         if (!scatter_generate(&a->island, &a->placement, seed, &a->scatter)) {
+            fprintf(stderr, "too few stones on island (seed %u)\n", seed);
             island_free(&a->island);
             continue;
         }
@@ -195,7 +196,7 @@ static void sync_loaded_stone(App *a) {
 static void update_world(App *a, float dt) {
     const InputState *in = &a->input;
     MatchState s = a->match.state;
-    if ((s == MATCH_WON || s == MATCH_LOST) && in->r_pressed) {
+    if (in->r_pressed && match_can_restart(&a->match)) {
         app_new_match(a, match_next_seed(&a->match));
         return;
     }
@@ -231,7 +232,7 @@ static void update_world(App *a, float dt) {
                 cargo_cycle(&a->cargo);
             }
         }
-        if (in->lmb_down) {
+        if (in->lmb_down && (a->charging || a->treb.stone_loaded)) {
             a->charging = true;
             a->power = fminf(a->power + dt / POWER_CHARGE_SECONDS, 1.0f);
         } else if (a->charging) {

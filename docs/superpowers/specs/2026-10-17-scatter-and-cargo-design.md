@@ -19,6 +19,9 @@ preview accounts for that.
   `spec.pickup_radius` goes into the cargo. The cargo holds at most
   `spec.cargo_capacity` stones. When it is full, E does nothing and the HUD
   says so.
+- **Restart:** **R** restarts the current island (same seed) from DRIVING,
+  AIMING or LOST, and starts the next island from WON. It is ignored during
+  FIRING and FLIGHT. This frees a stuck or tipped rig.
 - **Loading:**
   - While AIMING, the arm carries the cargo's **selected** stone. That stone
     stays in the cargo, and counts toward capacity, until it is released.
@@ -68,7 +71,8 @@ runs after placement. It is deterministic per seed and uses its own RNG salt.
     `scatter_create_tree_bodies`. Canopies are visual only.
 - **Bushes:** target 200, `SCATTER_MAX_BUSHES` 256.
   - Placed where `sea_level + 0.5 < h < 30`, with slope at most 0.8.
-  - At least 12 m from the castle center and 2 m apart.
+  - At least 12 m from the castle center, 2 m apart, and 1.5 m from every
+    stone, so a bush never hides a stone.
   - Visual only.
 - **Failure:** the island counts as unplayable if fewer than 6 stones are
   placed. The app then tries the next seed, like any other generation failure.
@@ -121,7 +125,8 @@ release angles 30°, 45° and 60° is 7.3%. The test requires it to stay within
 - **HUD:**
   - Each stone in range shows a floating mass label ("212 kg"). The HUD
     projects these labels itself, using the frame's view-projection matrix.
-  - A pickup prompt reads "E: pick up 212 kg", or "Cargo full 3/3".
+  - A pickup prompt reads "E: pick up" or "Cargo full 3/3", drawn above the
+    stone's "212 kg" mass label.
   - The cargo panel lists each stone's mass and marks the selected one.
   - While aiming, the HUD shows the selected stone's mass, predicted release
     speed and kinetic energy, plus the hint "Q: next stone".

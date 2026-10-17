@@ -32,6 +32,8 @@ typedef struct Match {
 void match_start(Match *m, uint32_t seed);
 void match_update(Match *m, const MatchInput *in, float dt);
 uint32_t match_next_seed(const Match *m);
+/* R restarts the island in every state except FIRING and FLIGHT. */
+bool match_can_restart(const Match *m);
 const char *match_state_name(MatchState s);
 
 #endif

@@ -76,7 +76,9 @@ static void status_window(const HudModel *m) {
         ImGui::Text("Island seed: %u", m->seed);
         if (m->state == MATCH_AIMING || m->state == MATCH_FIRING) {
             ImGui::Separator();
-            if (m->selected_mass > 0.0f) {
+            if (m->state != MATCH_AIMING) {
+                /* no stone readout while firing */
+            } else if (m->selected_mass > 0.0f) {
                 const double v = static_cast<double>(m->predicted_speed);
                 const double ke = 0.5 * static_cast<double>(m->selected_mass) * v * v / 1000.0;
                 ImGui::Text("Stone: %.0f kg   v0 %.0f m/s   KE %.0f kJ", static_cast<double>(m->selected_mass), v, ke);
@@ -90,6 +92,9 @@ static void status_window(const HudModel *m) {
             ImGui::ProgressBar(m->power, ImVec2(180.0f, 0.0f), m->state == MATCH_FIRING ? "Firing" : (m->charging ? "Power" : "Hold LMB"));
         } else if (m->state == MATCH_DRIVING) {
             ImGui::TextDisabled("WASD drive, Space brace");
+        }
+        if (m->state == MATCH_DRIVING || m->state == MATCH_AIMING) {
+            ImGui::TextDisabled("R: restart island");
         }
     }
     ImGui::End();
