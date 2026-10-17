@@ -71,6 +71,10 @@ void test_cargo_capacity_is_clamped(void);
 void test_cargo_cycle_wraps(void);
 void test_cargo_take_selected_removes_and_clamps(void);
 void test_match_flight_end_goes_collecting_when_island_has_stones(void);
+void test_scatter_is_deterministic(void);
+void test_scatter_stones_respect_rules(void);
+void test_scatter_nearest_stone_and_remove(void);
+void test_scatter_tree_trunk_blocks_trebuchet(void);
 /* @@DECLS@@ */
 
 int main(void) {
@@ -138,6 +142,10 @@ int main(void) {
     RUN_TEST(test_cargo_cycle_wraps);
     RUN_TEST(test_cargo_take_selected_removes_and_clamps);
     RUN_TEST(test_match_flight_end_goes_collecting_when_island_has_stones);
+        RUN_TEST(test_scatter_is_deterministic);
+    RUN_TEST(test_scatter_stones_respect_rules);
+    RUN_TEST(test_scatter_nearest_stone_and_remove);
+    RUN_TEST(test_scatter_tree_trunk_blocks_trebuchet);
     /* @@RUNS@@ */
     return UNITY_END();
 }

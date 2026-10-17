@@ -6,6 +6,7 @@ add_executable(treb_tests
     test_castle.c
     test_island.c
     test_placement.c
+    test_scatter.c
     test_match.c
     test_shot_log.c
     test_cargo.c

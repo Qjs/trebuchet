@@ -31,6 +31,7 @@ add_library(treb_core STATIC
     src/world/castle.c
     src/world/island.c
     src/world/placement.c
+    src/world/scatter.c
     src/world/match.c
     src/world/shot_log.c
     src/world/cargo.c
