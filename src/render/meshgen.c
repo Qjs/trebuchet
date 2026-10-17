@@ -144,6 +144,83 @@ b3Vec3 meshgen_band_color(float h) {
     return (b3Vec3){0.95f, 0.95f, 0.97f}; /* snow */
 }
 
+/* Unit cone: base radius 1 at y = 0, apex at y = 1. */
+static Vertex *unit_cone(int sides, int *count) {
+    Vertex *v = malloc((size_t)(6 * sides) * sizeof *v);
+    if (!v) {
+        *count = 0;
+        return NULL;
+    }
+    int n = 0;
+    b3Vec3 apex = {0.0f, 1.0f, 0.0f};
+    b3Vec3 center = {0.0f, 0.0f, 0.0f};
+    for (int k = 0; k < sides; ++k) {
+        float a0 = 2.0f * B3_PI * (float)k / (float)sides;
+        float a1 = 2.0f * B3_PI * (float)(k + 1) / (float)sides;
+        b3Vec3 b0 = {cosf(a0), 0.0f, sinf(a0)};
+        b3Vec3 b1 = {cosf(a1), 0.0f, sinf(a1)};
+        push_tri(v, &n, apex, b0, b1, WHITE, FACE_OUTWARD);
+        push_tri(v, &n, center, b1, b0, WHITE, FACE_OUTWARD);
+    }
+    *count = n;
+    return v;
+}
+
+static void append_scaled(Vertex *dst, int *n, const Vertex *src, int src_count, b3Vec3 offset, b3Vec3 scale,
+                          b3Vec3 color) {
+    for (int i = 0; i < src_count; ++i) {
+        Vertex *d = &dst[(*n)++];
+        *d = src[i];
+        d->pos[0] = src[i].pos[0] * scale.x + offset.x;
+        d->pos[1] = src[i].pos[1] * scale.y + offset.y;
+        d->pos[2] = src[i].pos[2] * scale.z + offset.z;
+        b3Vec3 nrm = safe_normalize(
+            (b3Vec3){src[i].normal[0] / scale.x, src[i].normal[1] / scale.y, src[i].normal[2] / scale.z});
+        d->normal[0] = nrm.x;
+        d->normal[1] = nrm.y;
+        d->normal[2] = nrm.z;
+        d->color[0] = color.x;
+        d->color[1] = color.y;
+        d->color[2] = color.z;
+    }
+}
+
+Vertex *meshgen_scatter(const Scatter *s, int *count) {
+    *count = 0;
+    int cyl_n = 0, cone_n = 0, sph_n = 0;
+    Vertex *cyl = meshgen_cylinder(8, &cyl_n);
+    Vertex *cone = unit_cone(8, &cone_n);
+    Vertex *sph = meshgen_sphere(6, 4, &sph_n);
+    size_t cap = (size_t)s->tree_count * (size_t)(cyl_n + cone_n) + (size_t)s->bush_count * (size_t)sph_n;
+    Vertex *out = (cyl && cone && sph) ? malloc((cap ? cap : 1) * sizeof *out) : NULL;
+    if (out) {
+        int n = 0;
+        for (int i = 0; i < s->tree_count; ++i) {
+            const ScatterTree *t = &s->trees[i];
+            float h = TREE_TRUNK_HEIGHT * t->scale;
+            float tr = TREE_TRUNK_RADIUS * t->scale;
+            float cr = TREE_CANOPY_RADIUS * t->scale;
+            append_scaled(out, &n, cyl, cyl_n, (b3Vec3){t->pos.x, t->pos.y + h * 0.5f, t->pos.z},
+                          (b3Vec3){tr, h * 0.5f, tr}, (b3Vec3){0.40f, 0.27f, 0.15f});
+            float base = 0.55f * h;
+            float apex = 1.9f * h;
+            append_scaled(out, &n, cone, cone_n, (b3Vec3){t->pos.x, t->pos.y + base, t->pos.z},
+                          (b3Vec3){cr, apex - base, cr}, (b3Vec3){0.16f, 0.42f, 0.18f});
+        }
+        for (int i = 0; i < s->bush_count; ++i) {
+            const ScatterBush *b = &s->bushes[i];
+            float r = b->radius;
+            append_scaled(out, &n, sph, sph_n, (b3Vec3){b->pos.x, b->pos.y + 0.3f * r, b->pos.z},
+                          (b3Vec3){r, 0.6f * r, r}, (b3Vec3){0.22f, 0.48f, 0.20f});
+        }
+        *count = n;
+    }
+    free(cyl);
+    free(cone);
+    free(sph);
+    return out;
+}
+
 Vertex *meshgen_terrain(const Island *is, int *count) {
     int g = is->params.grid_n;
     Vertex *v = malloc((size_t)(g - 1) * (size_t)(g - 1) * 6u * sizeof *v);

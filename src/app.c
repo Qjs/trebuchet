@@ -39,6 +39,9 @@ static const float COLOR_WOOD[4] = {0.55f, 0.36f, 0.20f, 1.0f};
 static const float COLOR_WHEEL[4] = {0.30f, 0.20f, 0.12f, 1.0f};
 static const float COLOR_ROCK[4] = {0.40f, 0.40f, 0.42f, 1.0f};
 static const float COLOR_WATER[4] = {0.20f, 0.45f, 0.75f, 0.65f};
+static const float COLOR_STONE_IN_RANGE[4] = {0.95f, 0.80f, 0.45f, 1.0f};
+static const float COLOR_STONE_NEAREST[4] = {1.0f, 0.92f, 0.55f, 1.0f};
+static const float COLOR_RING[4] = {1.0f, 0.9f, 0.5f, 0.8f};
 static const float COLOR_ARC[4] = {1.0f, 0.85f, 0.2f, 1.0f};
 
 struct App {
@@ -52,6 +55,7 @@ struct App {
     Mesh sphere;
     Mesh water;
     Mesh terrain;
+    Mesh scatter_mesh;
     unsigned int minimap_tex;
     ChaseCamera camera;
     InputState input;
@@ -100,6 +104,7 @@ static void app_free_world(App *a) {
     physics_shutdown(&a->physics);
     island_free(&a->island);
     renderer_free_mesh(&a->terrain);
+    renderer_free_mesh(&a->scatter_mesh);
     minimap_free(&a->minimap_tex);
     a->world_live = false;
 }
@@ -142,6 +147,9 @@ static bool app_new_match(App *a, uint32_t seed) {
         a->nearest_stone = -1;
         match_start(&a->match, seed);
         a->terrain = upload_and_free(v, n);
+        int sn = 0;
+        Vertex *sv = meshgen_scatter(&a->scatter, &sn);
+        a->scatter_mesh = upload_and_free(sv, sn);
         a->minimap_tex = minimap_upload(&a->island); /* 0 on failure: the minimap is just skipped */
         shot_log_clear(&a->shot);
         a->debug.seed_input = (int)seed;
@@ -273,6 +281,29 @@ static void draw_world(App *a) {
     float model[16];
     mat4_identity(model);
     renderer_draw(&a->renderer, &a->terrain, model, COLOR_WHITE);
+    renderer_draw(&a->renderer, &a->scatter_mesh, model, COLOR_WHITE);
+
+    bool show_range = a->match.state == MATCH_DRIVING || a->match.state == MATCH_AIMING;
+    b3Vec3 chassis = b3Body_GetPosition(a->treb.chassis);
+    float pr = a->treb.spec.pickup_radius;
+    for (int i = 0; i < a->scatter.stone_count; ++i) {
+        const ScatterStone *st = &a->scatter.stones[i];
+        float r = trebuchet_stone_radius(&a->treb.spec, st->mass);
+        const float *tint = COLOR_ROCK;
+        if (show_range) {
+            float dx = st->pos.x - chassis.x;
+            float dz = st->pos.z - chassis.z;
+            if (i == a->nearest_stone) {
+                tint = COLOR_STONE_NEAREST;
+            } else if (dx * dx + dz * dz <= pr * pr) {
+                tint = COLOR_STONE_IN_RANGE;
+            }
+        }
+        float sm[16];
+        mat4_from_transform(sm, (b3Vec3){st->pos.x, st->pos.y + 0.7f * r, st->pos.z}, b3Quat_identity,
+                            (b3Vec3){r, r, r});
+        renderer_draw(&a->renderer, &a->sphere, sm, tint);
+    }
 
     for (int i = 0; i < a->castle.block_count; ++i) {
         const CastleBlock *b = &a->castle.blocks[i];
@@ -312,6 +343,25 @@ static void draw_arc(App *a) {
         }
     }
     renderer_draw_line_strip(&a->renderer, pts, n, COLOR_ARC);
+}
+
+static void draw_pickup_ring(App *a) {
+    if (a->match.state != MATCH_DRIVING) {
+        return;
+    }
+    enum { SEGMENTS = 48 };
+    b3Vec3 c = b3Body_GetPosition(a->treb.chassis);
+    float R = a->treb.spec.pickup_radius;
+    float pts[(SEGMENTS + 1) * 3];
+    for (int i = 0; i <= SEGMENTS; ++i) {
+        float ang = 2.0f * B3_PI * (float)i / (float)SEGMENTS;
+        float x = c.x + R * cosf(ang);
+        float z = c.z + R * sinf(ang);
+        pts[i * 3 + 0] = x;
+        pts[i * 3 + 1] = island_height_at(&a->island, x, z) + 0.15f;
+        pts[i * 3 + 2] = z;
+    }
+    renderer_draw_line_strip(&a->renderer, pts, SEGMENTS + 1, COLOR_RING);
 }
 
 static void draw_water(App *a) {
@@ -398,6 +448,7 @@ static bool render_frame(App *a, float dt) {
     renderer_begin(&a->renderer, w, h, vp);
     draw_world(a);
     draw_arc(a);
+    draw_pickup_ring(a);
     draw_water(a);
 
     HudModel hm = hud_model(a);
