@@ -1,0 +1,465 @@
+#include "app.h"
+
+#include "physics/physics.h"
+#include "platform/input.h"
+#include "render/camera.h"
+#include "render/capture.h"
+#include "render/gl.h"
+#include "render/mat4.h"
+#include "render/meshgen.h"
+#include "render/renderer.h"
+#include "ui/hud.h"
+#include "world/castle.h"
+#include "world/island.h"
+#include "world/match.h"
+#include "world/placement.h"
+#include "world/trebuchet.h"
+
+#include <SDL3/SDL.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define MAX_STEPS_PER_FRAME 5
+#define MAX_SEED_ATTEMPTS 16
+#define ARC_MAX_POINTS 160
+#define CAPTURE_FRAME 90
+
+static const float AIM_ANGLE_RATE = 0.6f; /* rad/s while W/S held */
+static const float POWER_CHARGE_SECONDS = 1.5f;
+static const float ARC_STEP = 0.05f; /* s */
+
+static const float COLOR_WHITE[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+static const float COLOR_STONE[4] = {0.62f, 0.60f, 0.58f, 1.0f};
+static const float COLOR_WOOD[4] = {0.55f, 0.36f, 0.20f, 1.0f};
+static const float COLOR_WHEEL[4] = {0.30f, 0.20f, 0.12f, 1.0f};
+static const float COLOR_ROCK[4] = {0.40f, 0.40f, 0.42f, 1.0f};
+static const float COLOR_WATER[4] = {0.20f, 0.45f, 0.75f, 0.65f};
+static const float COLOR_ARC[4] = {1.0f, 0.85f, 0.2f, 1.0f};
+
+struct App {
+    SDL_Window *window;
+    SDL_GLContext gl;
+    bool renderer_ready;
+    bool hud_ready;
+    Renderer renderer;
+    Mesh cube;
+    Mesh cylinder;
+    Mesh sphere;
+    Mesh water;
+    Mesh terrain;
+    ChaseCamera camera;
+    InputState input;
+    HudDebug debug;
+    Island island;
+    Physics physics;
+    Placement placement;
+    Castle castle;
+    Trebuchet treb;
+    Match match;
+    bool world_live;
+    uint32_t last_seed; /* last seed app_new_match tried; R retries last_seed + 1 after a failure */
+    float accumulator;
+    float power;
+    bool charging;
+    uint64_t last_ns;
+    const char *capture_path; /* TREB_CAPTURE: dev frame capture */
+    int frame_count;
+};
+
+static float clampf(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static float key_axis(bool pos, bool neg) {
+    return (pos ? 1.0f : 0.0f) - (neg ? 1.0f : 0.0f);
+}
+
+static Mesh upload_and_free(Vertex *v, int count) {
+    if (!v) {
+        return (Mesh){0}; /* meshgen allocation failed; draws of an empty mesh are skipped */
+    }
+    Mesh m = renderer_upload(v, count);
+    free(v);
+    return m;
+}
+
+static void app_free_world(App *a) {
+    if (!a->world_live) {
+        return;
+    }
+    physics_shutdown(&a->physics);
+    island_free(&a->island);
+    renderer_free_mesh(&a->terrain);
+    a->world_live = false;
+}
+
+static bool app_new_match(App *a, uint32_t seed) {
+    app_free_world(a);
+    for (int attempt = 0; attempt < MAX_SEED_ATTEMPTS; ++attempt, ++seed) {
+        IslandParams ip = island_default_params(seed);
+        if (!island_generate(&a->island, &ip)) {
+            continue;
+        }
+        if (!placement_choose(&a->island, seed, &a->placement)) {
+            island_free(&a->island);
+            continue;
+        }
+        physics_init(&a->physics);
+        TerrainDesc td = island_terrain_desc(&a->island);
+        if (!physics_create_terrain(&a->physics, &td)) {
+            physics_shutdown(&a->physics);
+            island_free(&a->island);
+            continue;
+        }
+        int n = 0;
+        Vertex *v = meshgen_terrain(&a->island, &n);
+        if (!v) {
+            fprintf(stderr, "terrain mesh allocation failed (seed %u)\n", seed);
+            physics_shutdown(&a->physics);
+            island_free(&a->island);
+            continue;
+        }
+        castle_build(&a->castle, &a->physics, seed, a->placement.castle_base);
+        trebuchet_build(&a->treb, &a->physics, &a->debug.spec, a->placement.treb_pos, a->placement.treb_yaw,
+                        a->island.sea_level - 1.0f);
+        match_start(&a->match, seed);
+        a->terrain = upload_and_free(v, n);
+        a->debug.seed_input = (int)seed;
+        a->camera.snapped = false;
+        a->accumulator = 0.0f;
+        a->power = 0.0f;
+        a->charging = false;
+        a->world_live = true;
+        a->last_seed = seed;
+        return true;
+    }
+    a->last_seed = seed - 1u;
+    fprintf(stderr, "failed to generate a playable island after %d seeds\n", MAX_SEED_ATTEMPTS);
+    return false;
+}
+
+static void update_world(App *a, float dt) {
+    const InputState *in = &a->input;
+    MatchState s = a->match.state;
+    if ((s == MATCH_WON || s == MATCH_LOST) && in->r_pressed) {
+        app_new_match(a, match_next_seed(&a->match));
+        return;
+    }
+
+    MatchInput mi = {0};
+    bool steerable = s == MATCH_DRIVING || s == MATCH_AIMING;
+    mi.brace_toggled = steerable && in->space_pressed;
+    bool next_driving = steerable && ((s == MATCH_DRIVING) != mi.brace_toggled);
+    bool next_aiming = s == MATCH_AIMING ? !mi.brace_toggled : (s == MATCH_DRIVING && mi.brace_toggled);
+
+    float fwd = key_axis(in->key_w, in->key_s);
+    float side = key_axis(in->key_a, in->key_d);
+    TrebuchetInput ti = {.brace = !next_driving};
+    if (next_driving) {
+        ti.throttle = fwd;
+        ti.steer = side;
+        a->charging = false;
+        a->power = 0.0f;
+    } else if (next_aiming) {
+        /* Launch elevation is 90 deg - release_angle, so W (raise elevation) lowers the release angle. */
+        a->treb.release_angle =
+            clampf(a->treb.release_angle - fwd * AIM_ANGLE_RATE * dt, TREB_RELEASE_MIN, TREB_RELEASE_MAX);
+        ti.aim_yaw_nudge = side;
+        if (in->lmb_down) {
+            a->charging = true;
+            a->power = fminf(a->power + dt / POWER_CHARGE_SECONDS, 1.0f);
+        } else if (a->charging) {
+            mi.fire_pressed = trebuchet_fire(&a->treb, a->power);
+            a->charging = false;
+            a->power = 0.0f;
+        }
+    }
+
+    a->accumulator += dt;
+    int steps = 0;
+    while (a->accumulator >= PHYSICS_DT && steps < MAX_STEPS_PER_FRAME) {
+        trebuchet_apply_input(&a->treb, &ti, PHYSICS_DT);
+        physics_step(&a->physics, PHYSICS_DT);
+        trebuchet_update(&a->treb, PHYSICS_DT);
+        mi.stone_released |= a->treb.just_released;
+        mi.castle_toppled |= castle_is_toppled(&a->castle);
+        a->accumulator -= PHYSICS_DT;
+        ++steps;
+    }
+    if (steps == MAX_STEPS_PER_FRAME) {
+        a->accumulator = 0.0f;
+    }
+
+    mi.stone_active = a->treb.stone_in_flight;
+    mi.ammo_left = a->treb.ammo + (a->treb.stone_loaded ? 1 : 0);
+    mi.trebuchet_sunk = trebuchet_is_sunk(&a->treb);
+    match_update(&a->match, &mi, dt);
+
+    if (a->match.state == MATCH_DRIVING || a->match.state == MATCH_AIMING) {
+        trebuchet_load_stone(&a->treb); /* no-op unless cocked, empty and ammo left */
+    }
+}
+
+static void draw_part(App *a, const Mesh *m, b3Transform body, b3Transform local, b3Vec3 scale,
+                      const float tint[4]) {
+    b3Transform xf = b3MulTransforms(body, local);
+    float model[16];
+    mat4_from_transform(model, xf.p, xf.q, scale);
+    renderer_draw(&a->renderer, m, model, tint);
+}
+
+static void draw_world(App *a) {
+    float model[16];
+    mat4_identity(model);
+    renderer_draw(&a->renderer, &a->terrain, model, COLOR_WHITE);
+
+    for (int i = 0; i < a->castle.block_count; ++i) {
+        const CastleBlock *b = &a->castle.blocks[i];
+        draw_part(a, &a->cube, b3Body_GetTransform(b->body), b3Transform_identity, b->half, COLOR_STONE);
+    }
+    for (int i = 0; i < a->treb.part_count; ++i) {
+        const TrebPart *p = &a->treb.parts[i];
+        bool wheel = p->kind == TREB_PART_WHEEL;
+        draw_part(a, wheel ? &a->cylinder : &a->cube, b3Body_GetTransform(p->body), p->local, p->half,
+                  wheel ? COLOR_WHEEL : COLOR_WOOD);
+    }
+    if (B3_IS_NON_NULL(a->treb.stone)) {
+        float r = a->treb.spec.stone_radius;
+        draw_part(a, &a->sphere, b3Body_GetTransform(a->treb.stone), b3Transform_identity, (b3Vec3){r, r, r},
+                  COLOR_ROCK);
+    }
+}
+
+static void draw_arc(App *a) {
+    if (a->match.state != MATCH_AIMING) {
+        return;
+    }
+    float power = a->charging ? fmaxf(a->power, 0.2f) : 1.0f;
+    b3Vec3 p0 = trebuchet_predict_release_point(&a->treb);
+    b3Vec3 v0 = trebuchet_predict_release_velocity(&a->treb, power);
+    float pts[ARC_MAX_POINTS * 3];
+    int n = 0;
+    for (int i = 0; i < ARC_MAX_POINTS; ++i) {
+        float t = (float)i * ARC_STEP;
+        b3Vec3 p = {p0.x + v0.x * t, p0.y + v0.y * t - 4.905f * t * t, p0.z + v0.z * t};
+        pts[n * 3 + 0] = p.x;
+        pts[n * 3 + 1] = p.y;
+        pts[n * 3 + 2] = p.z;
+        ++n;
+        if (i > 0 && (p.y < island_height_at(&a->island, p.x, p.z) || p.y < a->island.sea_level)) {
+            break;
+        }
+    }
+    renderer_draw_line_strip(&a->renderer, pts, n, COLOR_ARC);
+}
+
+static void draw_water(App *a) {
+    float model[16];
+    mat4_identity(model);
+    renderer_draw(&a->renderer, &a->water, model, COLOR_WATER);
+}
+
+static HudModel hud_model(const App *a) {
+    b3Vec3 c = b3Body_GetPosition(a->treb.chassis);
+    float dx = a->placement.castle_base.x - c.x;
+    float dz = a->placement.castle_base.z - c.z;
+    return (HudModel){
+        .state = a->match.state,
+        .lose_reason = a->match.lose_reason,
+        .ammo = a->treb.ammo + (a->treb.stone_loaded ? 1 : 0),
+        .seed = a->match.seed,
+        .distance_m = sqrtf(dx * dx + dz * dz),
+        .power = a->power,
+        .charging = a->charging,
+        .elevation_deg = 90.0f - a->treb.release_angle * (180.0f / B3_PI),
+    };
+}
+
+/* Draws the HUD, then captures (TREB_CAPTURE) or swaps. Returns false when the app should quit. */
+static bool finish_frame(App *a, const HudModel *hm, int w, int h) {
+    hud_frame(hm, &a->debug);
+    ++a->frame_count;
+    if (a->capture_path && a->frame_count == CAPTURE_FRAME) {
+        if (capture_write_ppm(a->capture_path, w, h)) {
+            printf("captured %s\n", a->capture_path);
+        } else {
+            fprintf(stderr, "capture to %s failed\n", a->capture_path);
+        }
+        return false;
+    }
+    SDL_GL_SwapWindow(a->window);
+    return true;
+}
+
+static void window_size(App *a, int *w, int *h) {
+    SDL_GetWindowSizeInPixels(a->window, w, h);
+    if (*h < 1) {
+        *h = 1;
+    }
+}
+
+/* No live world: clear the screen and show the error overlay (and the debug panel if open). */
+static bool render_error_frame(App *a) {
+    int w = 0;
+    int h = 0;
+    window_size(a, &w, &h);
+    float vp[16];
+    mat4_identity(vp);
+    renderer_begin(&a->renderer, w, h, vp);
+    HudModel hm = {.world_error = true};
+    return finish_frame(a, &hm, w, h);
+}
+
+/* Returns false when the app should quit (after a TREB_CAPTURE capture). */
+static bool render_frame(App *a, float dt) {
+    int w = 0;
+    int h = 0;
+    window_size(a, &w, &h);
+    if (a->input.rmb_down) {
+        camera_orbit(&a->camera, a->input.mouse_dx, a->input.mouse_dy);
+    }
+    if (a->input.wheel != 0.0f) {
+        camera_zoom(&a->camera, a->input.wheel);
+    }
+    b3Vec3 focus = a->treb.stone_in_flight ? b3Body_GetPosition(a->treb.stone) : b3Body_GetPosition(a->treb.chassis);
+    camera_update(&a->camera, focus, trebuchet_yaw(&a->treb), dt);
+
+    float vp[16];
+    camera_view_proj(&a->camera, (float)w / (float)h, vp);
+    renderer_begin(&a->renderer, w, h, vp);
+    draw_world(a);
+    draw_arc(a);
+    draw_water(a);
+
+    HudModel hm = hud_model(a);
+    return finish_frame(a, &hm, w, h);
+}
+
+App *app_create(uint32_t seed) {
+    App *a = calloc(1, sizeof *a);
+    if (!a) {
+        return NULL;
+    }
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+        free(a);
+        return NULL;
+    }
+#ifdef __EMSCRIPTEN__
+    const char *glsl_version = "#version 300 es";
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
+    const char *glsl_version = "#version 330 core";
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#endif
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+
+    a->window = SDL_CreateWindow("Trebuchet", 1280, 720, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    if (!a->window) {
+        fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+        app_destroy(a);
+        return NULL;
+    }
+    a->gl = SDL_GL_CreateContext(a->window);
+    if (!a->gl) {
+        fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
+        app_destroy(a);
+        return NULL;
+    }
+    SDL_GL_MakeCurrent(a->window, a->gl);
+    SDL_GL_SetSwapInterval(1);
+    if (!gl_load() || !renderer_init(&a->renderer)) {
+        app_destroy(a);
+        return NULL;
+    }
+    a->renderer_ready = true;
+    if (!hud_init(a->window, a->gl, glsl_version)) {
+        fprintf(stderr, "ImGui init failed\n");
+        app_destroy(a);
+        return NULL;
+    }
+    a->hud_ready = true;
+
+    int n = 0;
+    Vertex *v = meshgen_cube(&n);
+    a->cube = upload_and_free(v, n);
+    v = meshgen_cylinder(16, &n);
+    a->cylinder = upload_and_free(v, n);
+    v = meshgen_sphere(12, 8, &n);
+    a->sphere = upload_and_free(v, n);
+    v = meshgen_water(4000.0f, 0.0f, &n);
+    a->water = upload_and_free(v, n);
+
+    camera_init(&a->camera);
+    a->debug = (HudDebug){.show = false, .time_scale = 1.0f, .seed_input = (int)seed,
+                          .regenerate = false, .spec = trebuchet_default_spec()};
+    if (!app_new_match(a, seed)) {
+        /* Stay alive with world_live = false: the error overlay offers R (next seed) and F1 (regenerate). */
+        fprintf(stderr, "starting without a world; press R for the next seed\n");
+    }
+    a->capture_path = getenv("TREB_CAPTURE");
+    a->last_ns = SDL_GetTicksNS();
+    return a;
+}
+
+void app_destroy(App *a) {
+    if (!a) {
+        return;
+    }
+    if (a->hud_ready) {
+        hud_shutdown();
+    }
+    if (a->renderer_ready) {
+        app_free_world(a);
+        renderer_free_mesh(&a->cube);
+        renderer_free_mesh(&a->cylinder);
+        renderer_free_mesh(&a->sphere);
+        renderer_free_mesh(&a->water);
+        renderer_shutdown(&a->renderer);
+    }
+    if (a->gl) {
+        SDL_GL_DestroyContext(a->gl);
+    }
+    if (a->window) {
+        SDL_DestroyWindow(a->window);
+    }
+    SDL_Quit();
+    free(a);
+}
+
+bool app_frame(App *a) {
+    input_begin_frame(&a->input);
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        hud_process_event(&e);
+        input_handle_event(&a->input, &e, hud_wants_mouse(), hud_wants_keyboard());
+    }
+    if (a->input.quit) {
+        return false;
+    }
+
+    uint64_t now = SDL_GetTicksNS();
+    float dt = (float)((double)(now - a->last_ns) * 1e-9);
+    a->last_ns = now;
+    dt = clampf(dt, 0.0f, 0.1f);
+
+    if (a->input.f1_pressed) {
+        a->debug.show = !a->debug.show;
+    }
+    if (a->debug.regenerate) {
+        a->debug.regenerate = false;
+        app_new_match(a, (uint32_t)a->debug.seed_input);
+    }
+    if (!a->world_live && a->input.r_pressed) {
+        app_new_match(a, a->last_seed + 1u);
+    } else if (a->world_live) {
+        update_world(a, dt * a->debug.time_scale); /* an R restart inside may fail and free the world */
+    }
+    return a->world_live ? render_frame(a, dt) : render_error_frame(a);
+}

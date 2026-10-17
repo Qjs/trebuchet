@@ -388,8 +388,17 @@ authoritative where it differs from the sections above.
 - **Aim yaw nudge**: rotates the whole braced rig kinematically
   (`b3Body_SetTransform` about the chassis center, 0.4 rad/s) instead of
   applying torque, because braked wheels make torque-based yaw unreliable.
-- **Castle block**: half extents (2.5, 6, 2.5) and density 8 kg/m³, so one solid
-  full-power hit in the upper third can topple it. Density is a tuning knob
-  covered by a test.
+- **Castle block**: half extents (2.5, 6, 2.5) and density 4 kg/m³, chosen from
+  a measured table (header of `src/world/castle.c`) so both 30 m/s and 35 m/s
+  hits topple it. Density is a tuning knob covered by a test.
+- **Launch elevation**: the launch elevation is 90° minus the arm release
+  angle. The HUD shows Elevation while aiming, and W raises it.
+- **TREB_CAPTURE**: dev hook. When the `TREB_CAPTURE` environment variable
+  holds a path, the app writes one frame there as a PPM and quits.
+- **Suspension**: wheel suspension runs at 5 Hz.
+- **Sunk threshold**: a chassis resting on the seabed sits about 1 m above it,
+  so it never falls below `kill_y` (sea level − 1). The chassis counts as sunk
+  below `kill_y + TREB_SUNK_MARGIN` (0.5 m, i.e. sea level − 0.5). Stones still
+  despawn at `kill_y`.
 - **HUD**: written in C++ ImGui (`src/ui/hud.cpp`), using the imgui sources
   inside the cimgui submodule. `cimgui.cpp` is not compiled.

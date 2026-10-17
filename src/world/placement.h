@@ -1,0 +1,24 @@
+#ifndef TREB_WORLD_PLACEMENT_H
+#define TREB_WORLD_PLACEMENT_H
+
+#include "world/island.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define PLACEMENT_MIN_DIST 120.0f
+#define PLACEMENT_MAX_DIST 180.0f
+#define PLACEMENT_MAX_SLOPE 0.25f
+#define PLACEMENT_SPAWN_CLEARANCE 1.3f
+
+typedef struct Placement {
+    b3Vec3 castle_base; /* ground point under the castle center (on the flattened pad) */
+    b3Vec3 treb_pos;    /* chassis spawn position */
+    float treb_yaw;     /* faces the castle */
+} Placement;
+
+/* Picks the castle site (highest land >= 30 m from water), flattens its pad in island,
+ * then picks a trebuchet site 120-180 m away on gentle land. Deterministic per seed. */
+bool placement_choose(Island *island, uint32_t seed, Placement *out);
+
+#endif

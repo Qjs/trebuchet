@@ -1,0 +1,12 @@
+[submodule "external/libmapgenq"]
+	path = external/libmapgenq
+	url = git@github.com:Qjs/libmapgenq.git
+[submodule "external/box3d"]
+	path = external/box3d
+	url = https://github.com/erincatto/box3d.git
+[submodule "external/cimgui"]
+	path = external/cimgui
+	url = https://github.com/cimgui/cimgui.git
+[submodule "external/Unity"]
+	path = external/Unity
+	url = https://github.com/ThrowTheSwitch/Unity.git

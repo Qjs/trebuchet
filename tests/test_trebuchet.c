@@ -1,0 +1,280 @@
+#include "world/trebuchet.h"
+#include "unity.h"
+
+#include <math.h>
+
+static void treb_setup(Physics *p, Trebuchet *t, float ground_size) {
+    physics_init(p);
+    TEST_ASSERT_TRUE(physics_create_flat_ground(p, ground_size));
+    TrebuchetSpec spec = trebuchet_default_spec();
+    trebuchet_build(t, p, &spec, (b3Vec3){0.0f, 1.3f, 0.0f}, 0.0f, -20.0f);
+}
+
+static void treb_step(Physics *p, Trebuchet *t, const TrebuchetInput *in) {
+    trebuchet_apply_input(t, in, PHYSICS_DT);
+    physics_step(p, PHYSICS_DT);
+    trebuchet_update(t, PHYSICS_DT);
+}
+
+static void treb_sim(Physics *p, Trebuchet *t, const TrebuchetInput *in, float seconds) {
+    int n = (int)(seconds / PHYSICS_DT + 0.5f);
+    for (int i = 0; i < n; ++i) {
+        treb_step(p, t, in);
+    }
+}
+
+void test_trebuchet_settles_on_flat_ground(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 2.0f);
+    b3Vec3 pos = b3Body_GetPosition(t.chassis);
+    b3Vec3 vel = b3Body_GetLinearVelocity(t.chassis);
+    b3Vec3 up = b3RotateVector(b3Body_GetRotation(t.chassis), b3Vec3_axisY);
+    TEST_ASSERT_LESS_THAN_FLOAT(0.05f, b3Length(vel));
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.99f, up.y);
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.8f, pos.y);
+    TEST_ASSERT_LESS_THAN_FLOAT(1.5f, pos.y);
+    /* The suspension must carry the load, not rest on a travel limit. */
+    const float margin = 0.02f;
+    b3Transform cx = {pos, b3Body_GetRotation(t.chassis)};
+    for (int i = 0; i < 4; ++i) {
+        b3Vec3 local = b3InvTransformPoint(cx, b3Body_GetPosition(t.wheels[i]));
+        TEST_ASSERT_GREATER_THAN_FLOAT(TREB_WHEEL_MOUNT_Y - TREB_SUSPENSION_TRAVEL + margin, local.y);
+        TEST_ASSERT_LESS_THAN_FLOAT(TREB_WHEEL_MOUNT_Y + TREB_SUSPENSION_TRAVEL - margin, local.y);
+    }
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_throttle_drives_forward(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    TrebuchetInput go = {.throttle = 1.0f};
+    treb_sim(&p, &t, &go, 3.0f);
+    TEST_ASSERT_GREATER_THAN_FLOAT(5.0f, b3Body_GetPosition(t.chassis).z);
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_reverse_drives_backward(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    TrebuchetInput back = {.throttle = -1.0f};
+    treb_sim(&p, &t, &back, 3.0f);
+    TEST_ASSERT_LESS_THAN_FLOAT(-2.0f, b3Body_GetPosition(t.chassis).z);
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_steer_left_turns_toward_positive_x(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    TrebuchetInput turn = {.throttle = 1.0f, .steer = 1.0f};
+    treb_sim(&p, &t, &turn, 4.0f);
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.26f, trebuchet_yaw(&t)); /* > 15 degrees */
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_brace_holds_position(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    b3Vec3 before = b3Body_GetPosition(t.chassis);
+    TrebuchetInput braced = {.throttle = 1.0f, .brace = true};
+    treb_sim(&p, &t, &braced, 2.0f);
+    b3Vec3 after = b3Body_GetPosition(t.chassis);
+    TEST_ASSERT_LESS_THAN_FLOAT(0.1f, b3Distance(before, after));
+    physics_shutdown(&p);
+}
+
+static float horiz_dist(b3Vec3 a, b3Vec3 b) {
+    float dx = a.x - b.x;
+    float dz = a.z - b.z;
+    return sqrtf(dx * dx + dz * dz);
+}
+
+void test_trebuchet_arm_rests_at_cocked_angle(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(TREB_DEG(3.0f), TREB_ARM_REST, trebuchet_arm_angle(&t));
+    TEST_ASSERT_EQUAL_INT(ARM_COCKED, t.arm_state);
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_load_consumes_ammo(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    int before = t.ammo;
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
+    TEST_ASSERT_TRUE(t.stone_loaded);
+    TEST_ASSERT_EQUAL_INT(before - 1, t.ammo);
+    TEST_ASSERT_FALSE(trebuchet_load_stone(&t)); /* already loaded */
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_fire_requires_loaded_stone(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TEST_ASSERT_FALSE(trebuchet_fire(&t, 1.0f));
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_full_power_throw_lands_far(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 600.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
+    treb_sim(&p, &t, &brace, 0.5f);
+    b3Vec3 start = b3Body_GetPosition(t.chassis);
+    b3Vec3 predicted = trebuchet_predict_release_velocity(&t, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
+
+    bool released = false;
+    float landing = -1.0f;
+    for (int i = 0; i < 600 && landing < 0.0f; ++i) {
+        treb_step(&p, &t, &brace);
+        if (t.just_released) {
+            released = true;
+            float lp = b3Length(predicted);
+            TEST_ASSERT_FLOAT_WITHIN(0.2f * lp, lp, b3Length(t.release_velocity));
+            TEST_ASSERT_GREATER_THAN_FLOAT(0.9f, b3Dot(b3Normalize(predicted), b3Normalize(t.release_velocity)));
+        }
+        if (t.stone_in_flight && b3Body_GetPosition(t.stone).y < 0.5f) {
+            landing = horiz_dist(b3Body_GetPosition(t.stone), start);
+        }
+    }
+    TEST_ASSERT_TRUE(released);
+    TEST_ASSERT_GREATER_THAN_FLOAT(80.0f, landing);
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_braced_throw_keeps_chassis_still(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 600.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
+    treb_sim(&p, &t, &brace, 0.5f);
+    b3Vec3 before = b3Body_GetPosition(t.chassis);
+    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
+    treb_sim(&p, &t, &brace, 3.0f);
+    TEST_ASSERT_LESS_THAN_FLOAT(0.5f, horiz_dist(before, b3Body_GetPosition(t.chassis)));
+    b3Vec3 up = b3RotateVector(b3Body_GetRotation(t.chassis), b3Vec3_axisY);
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.98f, up.y);
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_stone_despawns_and_arm_recocks(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 600.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
+    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
+    treb_sim(&p, &t, &brace, 10.0f);
+    TEST_ASSERT_FALSE(t.stone_in_flight);
+    TEST_ASSERT_TRUE(B3_IS_NULL(t.stone));
+    TEST_ASSERT_EQUAL_INT(ARM_COCKED, t.arm_state);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t)); /* can load the next one */
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_cannot_load_without_ammo(void) {
+    Physics p;
+    Trebuchet t;
+    physics_init(&p);
+    TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 600.0f));
+    TrebuchetSpec spec = trebuchet_default_spec();
+    spec.ammo = 1;
+    trebuchet_build(&t, &p, &spec, (b3Vec3){0.0f, 1.3f, 0.0f}, 0.0f, -20.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t));
+    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
+    treb_sim(&p, &t, &brace, 10.0f);
+    TEST_ASSERT_EQUAL_INT(0, t.ammo);
+    TEST_ASSERT_FALSE(trebuchet_load_stone(&t));
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_yaw_nudge_rotates_braced_rig(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    float before = trebuchet_yaw(&t);
+    TrebuchetInput nudge = {.brace = true, .aim_yaw_nudge = 1.0f};
+    treb_sim(&p, &t, &nudge, 1.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.4f, trebuchet_yaw(&t) - before);
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_predicted_velocity_matches_geometry(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    t.release_angle = TREB_DEG(45.0f);
+    b3Vec3 v = trebuchet_predict_release_velocity(&t, 1.0f);
+    float expected = t.spec.max_arm_speed * 0.75f * t.spec.arm_length;
+    TEST_ASSERT_FLOAT_WITHIN(0.01f * expected, expected, b3Length(v));
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, v.y);
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, v.z); /* forward at yaw 0 */
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, v.y, v.z);   /* 45 degrees */
+    physics_shutdown(&p);
+}
+
+static bool sunk_after_settle(float ground_y, float kill_y) {
+    enum { N = 33 };
+    float heights[N * N];
+    for (int i = 0; i < N * N; ++i) {
+        heights[i] = ground_y;
+    }
+    TerrainDesc d = {.heights = heights,
+                     .count_x = N,
+                     .count_z = N,
+                     .spacing = 10.0f,
+                     .origin = {-160.0f, 0.0f, -160.0f},
+                     .min_height = -3.0f,
+                     .max_height = 1.0f};
+    Physics p;
+    Trebuchet t;
+    physics_init(&p);
+    TEST_ASSERT_TRUE(physics_create_terrain(&p, &d));
+    TrebuchetSpec spec = trebuchet_default_spec();
+    trebuchet_build(&t, &p, &spec, (b3Vec3){0.0f, ground_y + 1.3f, 0.0f}, 0.0f, kill_y);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 2.0f);
+    bool sunk = trebuchet_is_sunk(&t);
+    physics_shutdown(&p);
+    return sunk;
+}
+
+void test_trebuchet_resting_on_seabed_is_sunk(void) {
+    TEST_ASSERT_TRUE(sunk_after_settle(-2.0f, -1.0f));
+}
+
+void test_trebuchet_on_dry_ground_is_not_sunk(void) {
+    TEST_ASSERT_FALSE(sunk_after_settle(0.0f, -1.0f));
+}

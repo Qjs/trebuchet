@@ -1,0 +1,48 @@
+#ifndef TREB_UI_HUD_H
+#define TREB_UI_HUD_H
+
+#include <SDL3/SDL.h>
+#include <box3d/box3d.h> /* C++-safe on its own (B3_API is extern "C"); its C++ operators must stay outside extern "C" */
+#include <stdbool.h>
+#include <stdint.h>
+
+/* The core headers have no extern "C" guards; wrap them so hud.cpp links against the C symbols. */
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#include "world/match.h"
+#include "world/trebuchet.h"
+
+typedef struct HudModel {
+    MatchState state;
+    LoseReason lose_reason;
+    int ammo; /* unloaded + loaded */
+    uint32_t seed;
+    float distance_m;
+    float power;
+    bool charging;
+    float elevation_deg; /* launch elevation = 90 deg - arm release angle */
+    bool world_error;    /* no playable island: only the error overlay and debug panel are drawn */
+} HudModel;
+
+typedef struct HudDebug {
+    bool show;
+    float time_scale;
+    int seed_input;
+    bool regenerate;    /* set by the panel; the app clears it after acting */
+    TrebuchetSpec spec; /* applied on the next island */
+} HudDebug;
+
+bool hud_init(SDL_Window *window, SDL_GLContext gl, const char *glsl_version);
+void hud_shutdown(void);
+void hud_process_event(const SDL_Event *e);
+bool hud_wants_mouse(void);
+bool hud_wants_keyboard(void);
+void hud_frame(const HudModel *m, HudDebug *debug);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
