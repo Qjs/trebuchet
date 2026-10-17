@@ -39,6 +39,9 @@ void match_update(Match *m, const MatchInput *in, float dt) {
         if (in->ammo_left > 0) {
             m->state = MATCH_AIMING;
             m->grace_timer = 0.0f;
+        } else if (in->stones_remaining > 0) {
+            m->state = MATCH_DRIVING;
+            m->grace_timer = 0.0f;
         } else {
             m->grace_timer += dt;
             if (m->grace_timer >= MATCH_GRACE_SECONDS) {

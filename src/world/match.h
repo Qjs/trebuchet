@@ -16,7 +16,8 @@ typedef struct MatchInput {
     bool fire_pressed;   /* the trebuchet accepted a fire command this frame */
     bool stone_released; /* the stone left the arm this frame */
     bool stone_active;   /* a released stone is still alive */
-    int ammo_left;       /* unloaded stones + loaded stone */
+    int ammo_left;       /* stones in the cargo, including any loaded one */
+    int stones_remaining; /* collectible stones left on the island */
     bool castle_toppled;
     bool trebuchet_sunk;
 } MatchInput;

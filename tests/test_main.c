@@ -70,6 +70,7 @@ void test_cargo_respects_capacity(void);
 void test_cargo_capacity_is_clamped(void);
 void test_cargo_cycle_wraps(void);
 void test_cargo_take_selected_removes_and_clamps(void);
+void test_match_flight_end_goes_collecting_when_island_has_stones(void);
 /* @@DECLS@@ */
 
 int main(void) {
@@ -136,6 +137,7 @@ int main(void) {
     RUN_TEST(test_cargo_capacity_is_clamped);
     RUN_TEST(test_cargo_cycle_wraps);
     RUN_TEST(test_cargo_take_selected_removes_and_clamps);
+    RUN_TEST(test_match_flight_end_goes_collecting_when_island_has_stones);
     /* @@RUNS@@ */
     return UNITY_END();
 }

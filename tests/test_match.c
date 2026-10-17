@@ -76,6 +76,18 @@ void test_match_out_of_ammo_after_grace(void) {
     TEST_ASSERT_EQUAL_INT(LOSE_OUT_OF_AMMO, m.lose_reason);
 }
 
+void test_match_flight_end_goes_collecting_when_island_has_stones(void) {
+    Match m;
+    match_start(&m, 1u);
+    to_flight(&m);
+    MatchInput in = idle_input();
+    in.ammo_left = 0;
+    in.stones_remaining = 4;
+    in.stone_active = false;
+    match_update(&m, &in, 0.016f);
+    TEST_ASSERT_EQUAL_INT(MATCH_DRIVING, m.state);
+}
+
 void test_match_topple_during_grace_wins(void) {
     Match m;
     match_start(&m, 1u);
