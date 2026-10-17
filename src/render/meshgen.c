@@ -128,7 +128,7 @@ Vertex *meshgen_sphere(int slices, int stacks, int *count) {
     return v;
 }
 
-static b3Vec3 band_color(float h) {
+b3Vec3 meshgen_band_color(float h) {
     if (h < 0.0f) {
         return (b3Vec3){0.70f, 0.65f, 0.45f}; /* seabed */
     }
@@ -158,8 +158,8 @@ Vertex *meshgen_terrain(const Island *is, int *count) {
             b3Vec3 p10 = island_grid_pos(is, x + 1, z);
             b3Vec3 p01 = island_grid_pos(is, x, z + 1);
             b3Vec3 p11 = island_grid_pos(is, x + 1, z + 1);
-            push_tri(v, &n, p00, p10, p11, band_color((p00.y + p10.y + p11.y) / 3.0f), FACE_UP);
-            push_tri(v, &n, p00, p11, p01, band_color((p00.y + p11.y + p01.y) / 3.0f), FACE_UP);
+            push_tri(v, &n, p00, p10, p11, meshgen_band_color((p00.y + p10.y + p11.y) / 3.0f), FACE_UP);
+            push_tri(v, &n, p00, p11, p01, meshgen_band_color((p00.y + p11.y + p01.y) / 3.0f), FACE_UP);
         }
     }
     *count = n;

@@ -10,3 +10,6 @@
 [submodule "external/Unity"]
 	path = external/Unity
 	url = https://github.com/ThrowTheSwitch/Unity.git
+[submodule "external/cimplot"]
+	path = external/cimplot
+	url = https://github.com/cimgui/cimplot.git

@@ -1,14 +1,33 @@
 #include "ui/hud.h"
 
+#define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl3.h"
+#include "implot.h"
+
+#include <math.h>
+
+static const float MARGIN = 12.0f;
+static const float MAP_SIZE = 200.0f;
+static const ImVec2 GRAPH_SIZE(360.0f, 160.0f);
+static const ImU32 COL_OUTLINE = IM_COL32(20, 20, 20, 255);
+static const ImU32 COL_CASTLE = IM_COL32(220, 50, 40, 255);
+static const ImU32 COL_TREB = IM_COL32(150, 95, 50, 255);
+static const ImU32 COL_STONE = IM_COL32(255, 255, 255, 255);
+static const ImU32 COL_TRAIL = IM_COL32(255, 215, 50, 220);
+static const ImGuiWindowFlags OVERLAY_FLAGS = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                              ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                              ImGuiWindowFlags_NoNav;
+
+static int s_graph_mode = 0; /* 0: speed, 1: energy */
 
 extern "C" {
 
 bool hud_init(SDL_Window *window, SDL_GLContext gl, const char *glsl_version) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
+    ImPlot::CreateContext();
     ImGui::GetIO().IniFilename = nullptr;
     ImGui::StyleColorsDark();
     return ImGui_ImplSDL3_InitForOpenGL(window, gl) && ImGui_ImplOpenGL3_Init(glsl_version);
@@ -17,6 +36,7 @@ bool hud_init(SDL_Window *window, SDL_GLContext gl, const char *glsl_version) {
 void hud_shutdown(void) {
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
+    ImPlot::DestroyContext();
     ImGui::DestroyContext();
 }
 
@@ -33,10 +53,8 @@ bool hud_wants_keyboard(void) {
 }
 
 static void status_window(const HudModel *m) {
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
-                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
-    ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f));
+    const ImGuiWindowFlags flags = OVERLAY_FLAGS | ImGuiWindowFlags_NoInputs;
+    ImGui::SetNextWindowPos(ImVec2(MARGIN, MARGIN));
     ImGui::SetNextWindowBgAlpha(0.6f);
     if (ImGui::Begin("status", nullptr, flags)) {
         ImGui::Text("%s", match_state_name(m->state));
@@ -90,6 +108,121 @@ static void error_overlay(void) {
     ImGui::End();
 }
 
+static ImVec2 map_point(const HudModel *m, ImVec2 origin, float x, float z) {
+    float u = 0.0f;
+    float v = 0.0f;
+    island_map_uv(m->island, x, z, &u, &v);
+    return origin + ImVec2(u, v) * MAP_SIZE;
+}
+
+static void minimap_window(const HudModel *m) {
+    if (!m->island || m->minimap_tex == 0) {
+        return;
+    }
+    ImGuiIO &io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - MARGIN, MARGIN), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    if (ImGui::Begin("minimap", nullptr, OVERLAY_FLAGS | ImGuiWindowFlags_NoInputs)) {
+        ImVec2 o = ImGui::GetCursorScreenPos();
+        ImGui::Image(ImTextureRef(static_cast<ImTextureID>(m->minimap_tex)), ImVec2(MAP_SIZE, MAP_SIZE));
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        dl->PushClipRect(o, o + ImVec2(MAP_SIZE, MAP_SIZE), true);
+
+        const ShotLog *s = m->shot;
+        for (int i = 1; s && i < s->count; ++i) {
+            const b3Vec3 a = s->samples[i - 1].pos;
+            const b3Vec3 b = s->samples[i].pos;
+            dl->AddLine(map_point(m, o, a.x, a.z), map_point(m, o, b.x, b.z), COL_TRAIL, 1.5f);
+        }
+
+        ImVec2 c = map_point(m, o, m->castle_pos.x, m->castle_pos.z);
+        dl->AddRectFilled(c - ImVec2(4.0f, 4.0f), c + ImVec2(4.0f, 4.0f), COL_CASTLE);
+        dl->AddRect(c - ImVec2(4.0f, 4.0f), c + ImVec2(4.0f, 4.0f), COL_OUTLINE);
+
+        /* Map u follows +x and v follows +z, so the world forward (sin yaw, cos yaw) maps directly. */
+        ImVec2 p = map_point(m, o, m->treb_pos.x, m->treb_pos.z);
+        ImVec2 fwd(sinf(m->treb_yaw), cosf(m->treb_yaw));
+        ImVec2 side(-fwd.y, fwd.x);
+        ImVec2 tip = p + fwd * 10.0f;
+        ImVec2 left = p - fwd * 5.0f + side * 4.0f;
+        ImVec2 right = p - fwd * 5.0f - side * 4.0f;
+        dl->AddTriangleFilled(tip, left, right, COL_TREB);
+        dl->AddTriangle(tip, left, right, COL_OUTLINE);
+
+        if (m->stone_in_flight) {
+            dl->AddCircleFilled(map_point(m, o, m->stone_pos.x, m->stone_pos.z), 3.0f, COL_STONE);
+        }
+        dl->PopClipRect();
+    }
+    ImGui::End();
+}
+
+static ImPlotPoint kinetic_kj(int i, void *log) {
+    const ShotSample &s = static_cast<const ShotLog *>(log)->samples[i];
+    return ImPlotPoint(s.t, s.kinetic * 1e-3f);
+}
+
+static ImPlotPoint potential_kj(int i, void *log) {
+    const ShotSample &s = static_cast<const ShotLog *>(log)->samples[i];
+    return ImPlotPoint(s.t, s.potential * 1e-3f);
+}
+
+static ImPlotPoint total_kj(int i, void *log) {
+    const ShotSample &s = static_cast<const ShotLog *>(log)->samples[i];
+    return ImPlotPoint(s.t, s.total * 1e-3f);
+}
+
+static void shot_graph_window(const HudModel *m) {
+    const ShotLog *s = m->shot;
+    if (!s || s->count < 2) {
+        return;
+    }
+    float peak = s->samples[0].pos.y;
+    float max_total = s->samples[0].total;
+    for (int i = 1; i < s->count; ++i) {
+        peak = fmaxf(peak, s->samples[i].pos.y);
+        max_total = fmaxf(max_total, s->samples[i].total);
+    }
+    ImGuiIO &io = ImGui::GetIO();
+    float top = MAP_SIZE + MARGIN + 2.0f * ImGui::GetStyle().WindowPadding.y + 8.0f;
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - MARGIN, top), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    if (ImGui::Begin("shot", nullptr, OVERLAY_FLAGS)) {
+        ImGui::Text("%s  %.1f s   release %.0f m/s   peak %.0f m", s->recording ? "In flight" : "Last shot",
+                    static_cast<double>(s->samples[s->count - 1].t), static_cast<double>(s->samples[0].speed),
+                    static_cast<double>(peak));
+        ImPlotSpec spec;
+        spec.Stride = sizeof(ShotSample);
+        const ImPlotAxisFlags fit = ImPlotAxisFlags_AutoFit;
+        if (ImPlot::BeginPlot("##height", GRAPH_SIZE, ImPlotFlags_NoLegend | ImPlotFlags_NoMenus)) {
+            ImPlot::SetupAxes("t (s)", "height (m)", fit, fit);
+            ImPlot::PlotLine("height", &s->samples[0].t, &s->samples[0].pos.y, s->count, spec);
+            ImPlot::EndPlot();
+        }
+        ImGui::RadioButton("Speed", &s_graph_mode, 0);
+        ImGui::SameLine();
+        ImGui::RadioButton("Energy", &s_graph_mode, 1);
+        void *log = const_cast<ShotLog *>(s); /* ImPlot getters take void*; they only read */
+        if (s_graph_mode == 0) {
+            if (ImPlot::BeginPlot("##speed", GRAPH_SIZE, ImPlotFlags_NoLegend | ImPlotFlags_NoMenus)) {
+                ImPlot::SetupAxes("t (s)", "speed (m/s)", fit, fit);
+                ImPlot::PlotLine("speed", &s->samples[0].t, &s->samples[0].speed, s->count, spec);
+                ImPlot::EndPlot();
+            }
+        } else if (ImPlot::BeginPlot("##energy", GRAPH_SIZE, ImPlotFlags_NoMenus)) {
+            /* From 0 with headroom: autofit would pin the flat in-flight total to the top edge. */
+            ImPlot::SetupAxes("t (s)", "energy (kJ)", fit, 0);
+            ImPlot::SetupAxisLimits(ImAxis_Y1, 0.0, 1.1e-3 * static_cast<double>(max_total), ImPlotCond_Always);
+            ImPlot::SetupLegend(ImPlotLocation_NorthEast);
+            ImPlot::PlotLineG("kinetic", kinetic_kj, log, s->count);
+            ImPlot::PlotLineG("potential", potential_kj, log, s->count);
+            ImPlot::PlotLineG("total", total_kj, log, s->count);
+            ImPlot::EndPlot();
+        }
+    }
+    ImGui::End();
+}
+
 static void debug_window(HudDebug *d) {
     if (!d->show) {
         return;
@@ -120,6 +253,8 @@ void hud_frame(const HudModel *m, HudDebug *debug) {
         error_overlay();
     } else {
         status_window(m);
+        minimap_window(m);
+        shot_graph_window(m);
         result_overlay(m);
     }
     debug_window(debug);

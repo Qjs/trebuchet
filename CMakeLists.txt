@@ -32,6 +32,7 @@ add_library(treb_core STATIC
     src/world/island.c
     src/world/placement.c
     src/world/match.c
+    src/world/shot_log.c
 )
 target_include_directories(treb_core PUBLIC src)
 target_link_libraries(treb_core PUBLIC mapgenq box3d::box3d m)
@@ -49,6 +50,8 @@ if(TREB_BUILD_GAME)
     endif()
 
     set(IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/cimgui/imgui)
+    set(IMPLOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/cimplot/implot)
+    # ImGui + ImPlot (C++ sources from the cimgui/cimplot submodules; the C bindings are not compiled).
     add_library(treb_imgui STATIC
         ${IMGUI_DIR}/imgui.cpp
         ${IMGUI_DIR}/imgui_draw.cpp
@@ -56,8 +59,10 @@ if(TREB_BUILD_GAME)
         ${IMGUI_DIR}/imgui_widgets.cpp
         ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
         ${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
+        ${IMPLOT_DIR}/implot.cpp
+        ${IMPLOT_DIR}/implot_items.cpp
     )
-    target_include_directories(treb_imgui SYSTEM PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
+    target_include_directories(treb_imgui SYSTEM PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends ${IMPLOT_DIR})
     target_compile_definitions(treb_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1)
     if(EMSCRIPTEN)
         target_compile_definitions(treb_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
@@ -72,6 +77,7 @@ if(TREB_BUILD_GAME)
         src/render/meshgen.c
         src/render/camera.c
         src/render/capture.c
+        src/render/minimap.c
         src/platform/input.c
         src/ui/hud.cpp
     )
