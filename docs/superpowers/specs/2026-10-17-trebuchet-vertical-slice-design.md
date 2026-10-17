@@ -360,3 +360,36 @@ are unstable, the fallback is a single chassis body with raycast suspension
 Upgrades chosen after each win modify `TrebuchetSpec`. Castles grow into
 multi-block layouts from `castle_build(seed, …)`, with the win rule continuing
 to track the keep block.
+
+## Revisions made during implementation planning (2026-10-17)
+
+The implementation plan
+(`docs/superpowers/plans/2026-10-17-trebuchet-vertical-slice.md`) is
+authoritative where it differs from the sections above.
+
+- **Tests**: a single Unity executable `treb_tests` with `tests/test_main.c`
+  (partita's pattern), not one executable per file.
+- **Shaders**: GLSL bodies live as string literals in `src/render/renderer.c`.
+  There is no build-time embedding step.
+- **Interpolation**: dropped. Rendering uses the latest physics state with
+  vsync on. Add it later if high-refresh jitter is visible.
+- **Debug physics wireframe**: dropped from Milestone 1. The debug panel keeps
+  time scale, seed regeneration and the `TrebuchetSpec` editor.
+- **Island**: libmapgenq samples nearest Voronoi cells, which produces stepped
+  plateaus. Trebuchet applies 4 passes of a 3×3 box blur before scaling.
+  Heights are `h01 * height_m - 2` (seabed 2 m below sea level 0).
+  libmapgenq runs with `site_count = 4000` and a 64×64 raster to keep
+  generation fast.
+- **Physics API**: `physics_create_terrain(Physics*, const TerrainDesc*)` takes
+  a plain grid description, so tests can build flat ground without an Island.
+- **Trebuchet tuning**: stone radius 0.25 m (157 kg), motor torque 160 kN·m,
+  max arm speed 6.5 rad/s, throwing length 0.75 × arm_length. The rig stores
+  its `b3WorldId`, so `trebuchet_load_stone(t)` takes no Physics argument.
+- **Aim yaw nudge**: rotates the whole braced rig kinematically
+  (`b3Body_SetTransform` about the chassis center, 0.4 rad/s) instead of
+  applying torque, because braked wheels make torque-based yaw unreliable.
+- **Castle block**: half extents (2.5, 6, 2.5) and density 8 kg/m³, so one solid
+  full-power hit in the upper third can topple it. Density is a tuning knob
+  covered by a test.
+- **HUD**: written in C++ ImGui (`src/ui/hud.cpp`), using the imgui sources
+  inside the cimgui submodule. `cimgui.cpp` is not compiled.
