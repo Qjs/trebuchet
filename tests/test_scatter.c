@@ -53,7 +53,6 @@ void test_scatter_stones_respect_rules(void) {
         }
     }
     TEST_ASSERT_GREATER_THAN_INT(0, s1.tree_count);
-    TEST_ASSERT_GREATER_THAN_INT(0, s1.bush_count);
     for (int i = 0; i < s1.tree_count; ++i) {
         TEST_ASSERT_GREATER_OR_EQUAL_FLOAT(14.0f, hdist(s1.trees[i].pos, pl.castle_base));
         TEST_ASSERT_GREATER_OR_EQUAL_FLOAT(10.0f, hdist(s1.trees[i].pos, pl.treb_pos));

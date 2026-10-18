@@ -192,12 +192,11 @@ static void append_scaled(Vertex *dst, int *n, const Vertex *src, int src_count,
 
 Vertex *meshgen_scatter(const Scatter *s, int *count) {
     *count = 0;
-    int cyl_n = 0, cone_n = 0, sph_n = 0;
+    int cyl_n = 0, cone_n = 0;
     Vertex *cyl = meshgen_cylinder(8, &cyl_n);
     Vertex *cone = unit_cone(8, &cone_n);
-    Vertex *sph = meshgen_sphere(6, 4, &sph_n);
-    size_t cap = (size_t)s->tree_count * (size_t)(cyl_n + cone_n) + (size_t)s->bush_count * (size_t)sph_n;
-    Vertex *out = (cyl && cone && sph) ? malloc((cap ? cap : 1) * sizeof *out) : NULL;
+    size_t cap = (size_t)s->tree_count * (size_t)(cyl_n + cone_n);
+    Vertex *out = (cyl && cone) ? malloc((cap ? cap : 1) * sizeof *out) : NULL;
     if (out) {
         int n = 0;
         for (int i = 0; i < s->tree_count; ++i) {
@@ -212,17 +211,10 @@ Vertex *meshgen_scatter(const Scatter *s, int *count) {
             append_scaled(out, &n, cone, cone_n, (b3Vec3){t->pos.x, t->pos.y + base, t->pos.z},
                           (b3Vec3){cr, apex - base, cr}, (b3Vec3){0.16f, 0.42f, 0.18f});
         }
-        for (int i = 0; i < s->bush_count; ++i) {
-            const ScatterBush *b = &s->bushes[i];
-            float r = b->radius;
-            append_scaled(out, &n, sph, sph_n, (b3Vec3){b->pos.x, b->pos.y + 0.3f * r, b->pos.z},
-                          (b3Vec3){r, 0.6f * r, r}, (b3Vec3){0.22f, 0.48f, 0.20f});
-        }
         *count = n;
     }
     free(cyl);
     free(cone);
-    free(sph);
     return out;
 }
 

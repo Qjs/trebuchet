@@ -69,11 +69,8 @@ runs after placement. It is deterministic per seed and uses its own RNG salt.
   - Each tree has a size scale between 0.8 and 1.3.
   - Trunks are static capsule shapes, all on one static body:
     `scatter_create_tree_bodies`. Canopies are visual only.
-- **Bushes:** target 200, `SCATTER_MAX_BUSHES` 256.
-  - Placed where `sea_level + 0.5 < h < 30`, with slope at most 0.8.
-  - At least 12 m from the castle center, 2 m apart, and 1.5 m from every
-    stone, so a bush never hides a stone.
-  - Visual only.
+- **Bushes:** removed on 2026-10-18 after playtesting, because they cluttered
+  stone collection. Shrubs will come back in a different form later.
 - **Failure:** the island counts as unplayable if fewer than 6 stones are
   placed. The app then tries the next seed, like any other generation failure.
 
@@ -113,8 +110,8 @@ release angles 30°, 45° and 60° is 7.3%. The test requires it to stay within
 
 ## Presentation
 
-- **Static scatter mesh:** trees (a brown trunk prism under a green canopy) and
-  bushes (squashed green spheres) are baked into one mesh per island, like the
+- **Static scatter mesh:** trees (a brown trunk prism under a green canopy) are
+  baked into one mesh per island, like the
   terrain.
 - **Stones** are drawn individually as spheres. Each stone's radius follows
   from its mass, and stones sit slightly sunk into the ground.

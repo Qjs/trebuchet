@@ -10,7 +10,6 @@
 
 #define SCATTER_MAX_STONES 32
 #define SCATTER_MAX_TREES 128
-#define SCATTER_MAX_BUSHES 256
 #define SCATTER_MIN_STONES 6
 
 #define TREE_TRUNK_RADIUS 0.35f
@@ -27,18 +26,11 @@ typedef struct ScatterTree {
     float scale;
 } ScatterTree;
 
-typedef struct ScatterBush {
-    b3Vec3 pos;
-    float radius;
-} ScatterBush;
-
 typedef struct Scatter {
     ScatterStone stones[SCATTER_MAX_STONES];
     int stone_count;
     ScatterTree trees[SCATTER_MAX_TREES];
     int tree_count;
-    ScatterBush bushes[SCATTER_MAX_BUSHES];
-    int bush_count;
 } Scatter;
 
 /* Deterministic per seed. False if fewer than SCATTER_MIN_STONES stones fit (unplayable island). */

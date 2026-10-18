@@ -10,8 +10,6 @@ static const int STONE_TARGET = 14;
 static const int STONE_ATTEMPTS = 4000;
 static const int TREE_TARGET = 80;
 static const int TREE_ATTEMPTS = 6000;
-static const int BUSH_TARGET = 200;
-static const int BUSH_ATTEMPTS = 6000;
 
 static float slope_at(const Island *is, int ix, int iz) {
     static const int OFFS[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -142,30 +140,6 @@ bool scatter_generate(const Island *is, const Placement *pl, uint32_t seed, Scat
         }
         if (ok) {
             out->trees[out->tree_count++] = (ScatterTree){p, scale};
-        }
-    }
-
-    for (int a = 0; a < BUSH_ATTEMPTS && out->bush_count < BUSH_TARGET; ++a) {
-        int ix;
-        int iz;
-        b3Vec3 p = random_point(is, &rng, &ix, &iz);
-        float radius = 0.4f + 0.5f * rng_next_f32(&rng);
-        float h = island_grid_height(is, ix, iz);
-        if (h <= is->sea_level + 0.5f || h >= 30.0f || slope_at(is, ix, iz) > 0.8f) {
-            continue;
-        }
-        if (hdist(p, pl->castle_base) < 12.0f) {
-            continue;
-        }
-        bool ok = true;
-        for (int j = 0; j < out->stone_count && ok; ++j) {
-            ok = hdist(p, out->stones[j].pos) >= 1.5f;
-        }
-        for (int j = 0; j < out->bush_count && ok; ++j) {
-            ok = hdist(p, out->bushes[j].pos) >= 2.0f;
-        }
-        if (ok) {
-            out->bushes[out->bush_count++] = (ScatterBush){p, radius};
         }
     }
 
