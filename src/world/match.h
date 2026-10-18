@@ -12,7 +12,7 @@ typedef enum LoseReason { LOSE_NONE, LOSE_OUT_OF_AMMO, LOSE_SUNK } LoseReason;
 
 /* Everything the rules need for one frame; filled by the app from input + simulation. */
 typedef struct MatchInput {
-    bool brace_toggled;  /* Space pressed this frame */
+    bool brace_toggled;  /* X pressed this frame */
     bool fire_pressed;   /* the trebuchet accepted a fire command this frame */
     bool stone_released; /* the stone left the arm this frame */
     bool stone_active;   /* a released stone is still alive */

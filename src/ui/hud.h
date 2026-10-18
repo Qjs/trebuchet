@@ -25,6 +25,7 @@ typedef struct HudModel {
     float distance_m;
     float power;
     bool charging;
+    bool legs_planted; /* outriggers fully down: firing allowed */
     float elevation_deg; /* launch elevation = 90 deg - arm release angle */
     bool world_error;    /* no playable island: only the error overlay and debug panel are drawn */
 
