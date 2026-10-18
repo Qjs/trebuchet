@@ -2,6 +2,7 @@
 
 #include "physics/physics.h"
 #include "platform/input.h"
+#include "platform/storage.h"
 #include "render/camera.h"
 #include "render/capture.h"
 #include "render/gl.h"
@@ -17,6 +18,7 @@
 #include "world/placement.h"
 #include "world/run.h"
 #include "world/scatter.h"
+#include "world/settings.h"
 #include "world/shot_log.h"
 #include "world/trebuchet.h"
 
@@ -85,6 +87,14 @@ struct App {
     int reward_count;
     bool workshop;      /* between islands: no simulation, the workshop window is up */
     bool show_shot_graph;
+    HudScreen screen;       /* main menu (world as a paused backdrop) or play */
+    bool paused;            /* play: pause menu up, no simulation */
+    bool campaign_complete; /* the campaign's last island was just won */
+    bool run_recorded;      /* this island's end already went into the bests */
+    int best_flags;         /* BEST_* from the run that just ended, for the panels */
+    bool quit_requested;
+    Settings settings;
+    Bests bests;
     CastleMutationLog next_castle; /* workshop preview of the next island's castle growth */
     bool world_live;
     uint32_t last_seed; /* last seed app_new_match tried; R retries last_seed + 1 after a failure */
@@ -169,6 +179,9 @@ static bool app_new_match(App *a, uint32_t seed) {
         a->stats = (IslandStats){0};
         a->island_paid = false;
         a->reward_count = 0;
+        a->run_recorded = false;
+        a->best_flags = 0;
+        a->campaign_complete = false;
         match_start(&a->match, seed);
         a->terrain = upload_and_free(v, n);
         int sn = 0;
@@ -247,6 +260,23 @@ static void find_pickup_targets(App *a, b3Vec3 chassis) {
     }
 }
 
+static void save_settings(const App *a) {
+    char buf[1024];
+    settings_write(&a->settings, &a->bests, buf, sizeof buf);
+    if (!storage_save(buf)) {
+        fprintf(stderr, "could not save settings\n");
+    }
+}
+
+/* An endless run ended (defeat or abandon): record it once. */
+static void record_endless(App *a) {
+    if (a->run.mode == RUN_ENDLESS && !a->run_recorded) {
+        a->best_flags = bests_endless(&a->bests, a->run.island, a->run.score);
+        a->run_recorded = true;
+        save_settings(a);
+    }
+}
+
 /* First frame of a win: pay the island into the run. */
 static void pay_island(App *a) {
     IslandStats *st = &a->stats;
@@ -257,13 +287,29 @@ static void pay_island(App *a) {
     st->stones_in_cargo = a->cargo.count;
     a->reward_count = run_award(&a->run, st, a->rewards);
     a->island_paid = true;
+    if (run_campaign_won(&a->run)) {
+        a->campaign_complete = true;
+        a->best_flags = bests_campaign_clear(&a->bests, a->run.score);
+        save_settings(a);
+    }
+}
+
+/* Leaves the campaign-complete screen into endless: the workshop, then island 13 onward. */
+static void keep_going(App *a) {
+    run_keep_going(&a->run);
+    a->campaign_complete = false;
+    run_begin_visit(&a->run);
+    run_preview_next_castle(&a->run, &a->next_castle);
+    a->workshop = true;
 }
 
 static void update_world(App *a, float dt) {
     const InputState *in = &a->input;
     MatchState s = a->match.state;
     if (in->r_pressed && match_can_restart(&a->match)) {
-        if (s == MATCH_WON) {
+        if (s == MATCH_WON && a->campaign_complete) {
+            keep_going(a);
+        } else if (s == MATCH_WON) {
             run_begin_visit(&a->run);
             run_preview_next_castle(&a->run, &a->next_castle);
             a->workshop = true;
@@ -368,6 +414,9 @@ static void update_world(App *a, float dt) {
     match_update(&a->match, &mi, dt);
     if (a->match.state == MATCH_WON && !a->island_paid) {
         pay_island(a);
+    }
+    if (a->match.state == MATCH_LOST) {
+        record_endless(a);
     }
 
     sync_loaded_stone(a);
@@ -542,6 +591,15 @@ static HudModel hud_model(const App *a, const float *view_proj) {
             a->treb.stone_loaded ? b3Length(trebuchet_predict_release_velocity(&a->treb, 1.0f)) : 0.0f,
         .run = &a->run,
         .workshop = a->workshop,
+        .screen = a->screen,
+        .paused = a->paused,
+        .campaign_complete = a->campaign_complete,
+        .settings = &a->settings,
+        .bests = &a->bests,
+        .best_flags = a->best_flags,
+#ifdef __EMSCRIPTEN__
+        .web = true,
+#endif
         .rewards = a->rewards,
         .next_castle = &a->next_castle,
         .reward_count = a->reward_count,
@@ -602,19 +660,79 @@ static void apply_workshop(App *a, const HudActions *act) {
     }
 }
 
+static void apply_display_settings(App *a) {
+    SDL_SetWindowFullscreen(a->window, a->settings.fullscreen); /* the browser may refuse without a click */
+}
+
+/* Starts a fresh run of mode on a new island and enters play. */
+static void start_run(App *a, RunMode mode) {
+    uint32_t seed = a->match.seed + 1u;
+    run_start(&a->run, seed, mode);
+    a->workshop = false;
+    a->paused = false;
+    a->screen = HUD_SCREEN_PLAY;
+    camera_init(&a->camera);
+    app_new_match(a, seed);
+}
+
+static void to_menu(App *a) {
+    a->screen = HUD_SCREEN_MENU;
+    a->paused = false;
+    a->workshop = false;
+    a->campaign_complete = false;
+    a->camera.snapped = false;
+}
+
+/* Main menu, pause menu, Options and campaign-complete clicks. */
+static void apply_menus(App *a, const HudActions *act) {
+    if (act->settings_changed) {
+        apply_display_settings(a);
+        save_settings(a);
+    }
+    if (act->new_campaign || act->new_endless) {
+        start_run(a, act->new_campaign ? RUN_CAMPAIGN : RUN_ENDLESS);
+    } else if (act->resume) {
+        a->paused = false;
+    } else if (act->abandon) {
+        record_endless(a);
+        to_menu(a);
+    } else if (act->keep_going || (a->campaign_complete && a->input.enter_pressed && !a->paused)) {
+        keep_going(a);
+    } else if (act->to_menu) {
+        to_menu(a);
+    }
+    if (act->quit) {
+        a->quit_requested = true;
+    }
+}
+
 /* Returns false when the app should quit (after a TREB_CAPTURE capture). */
 static bool render_frame(App *a, float dt) {
     int w = 0;
     int h = 0;
     window_size(a, &w, &h);
-    if (a->input.rmb_down) {
-        camera_orbit(&a->camera, a->input.mouse_dx, a->input.mouse_dy);
+    bool playing = a->screen == HUD_SCREEN_PLAY && !a->paused;
+    if (playing && a->input.rmb_down) {
+        float sens = a->settings.orbit_sensitivity;
+        float invert = a->settings.invert_orbit_y ? -1.0f : 1.0f;
+        camera_orbit(&a->camera, a->input.mouse_dx * sens, a->input.mouse_dy * sens * invert);
     }
-    if (a->input.wheel != 0.0f) {
-        camera_zoom(&a->camera, a->input.wheel);
+    if (playing && a->input.wheel != 0.0f) {
+        camera_zoom(&a->camera, a->input.wheel * a->settings.zoom_speed);
     }
-    b3Vec3 focus = a->treb.stone_in_flight ? b3Body_GetPosition(a->treb.stone) : b3Body_GetPosition(a->treb.chassis);
-    camera_update(&a->camera, focus, trebuchet_yaw(&a->treb), dt);
+    if (a->screen == HUD_SCREEN_MENU) {
+        /* Attract view: a slow orbit around the castle. */
+        a->camera.yaw_offset += 0.08f * dt;
+        a->camera.distance = 110.0f;
+        a->camera.pitch = 0.42f;
+        b3Vec3 focus = a->placement.castle_base;
+        focus.y += 12.0f;
+        camera_update(&a->camera, focus, 0.0f, dt);
+    } else {
+        b3Vec3 focus =
+            a->treb.stone_in_flight ? b3Body_GetPosition(a->treb.stone) : b3Body_GetPosition(a->treb.chassis);
+        camera_update(&a->camera, focus, trebuchet_yaw(&a->treb), dt);
+    }
 
     float vp[16];
     camera_view_proj(&a->camera, (float)w / (float)h, vp);
@@ -625,12 +743,13 @@ static bool render_frame(App *a, float dt) {
     draw_water(a);
 
     HudModel hm = hud_model(a, vp);
-    HudActions act = {.buy = -1, .refund = -1};
-    bool keep_going = finish_frame(a, &hm, w, h, &act);
-    if (a->workshop) {
+    HudActions act = {.buy = -1, .refund = -1, .settings = &a->settings};
+    bool keep_running = finish_frame(a, &hm, w, h, &act);
+    apply_menus(a, &act);
+    if (a->workshop && a->screen == HUD_SCREEN_PLAY && !a->paused) {
         apply_workshop(a, &act);
     }
-    return keep_going;
+    return keep_running;
 }
 
 App *app_create(uint32_t seed) {
@@ -695,7 +814,13 @@ App *app_create(uint32_t seed) {
 
     camera_init(&a->camera);
     run_start(&a->run, seed, RUN_CAMPAIGN);
-    a->show_shot_graph = true;
+    a->settings = settings_default();
+    char saved[1024];
+    if (storage_load(saved, sizeof saved)) {
+        settings_parse(saved, &a->settings, &a->bests);
+    }
+    a->show_shot_graph = a->settings.show_shot_graph;
+    a->screen = HUD_SCREEN_MENU;
     a->debug = (HudDebug){.show = false, .time_scale = 1.0f, .seed_input = (int)seed,
                           .regenerate = false, .spec = trebuchet_default_spec(),
                           .tier_input = 1, .castle_seed_input = (int)seed};
@@ -703,6 +828,7 @@ App *app_create(uint32_t seed) {
         /* Stay alive with world_live = false: the error overlay offers R (next seed) and F1 (regenerate). */
         fprintf(stderr, "starting without a world; press R for the next seed\n");
     }
+    apply_display_settings(a);
     a->capture_path = getenv("TREB_CAPTURE");
     a->last_ns = SDL_GetTicksNS();
     return a;
@@ -740,7 +866,7 @@ bool app_frame(App *a) {
         hud_process_event(&e);
         input_handle_event(&a->input, &e, hud_wants_mouse(), hud_wants_keyboard());
     }
-    if (a->input.quit) {
+    if (a->input.quit || a->quit_requested) {
         return false;
     }
 
@@ -754,6 +880,9 @@ bool app_frame(App *a) {
     }
     if (a->input.g_pressed) {
         a->show_shot_graph = !a->show_shot_graph;
+    }
+    if (a->input.escape_pressed && a->screen == HUD_SCREEN_PLAY && a->world_live && !hud_options_open()) {
+        a->paused = !a->paused;
     }
     if (a->debug.regenerate) {
         a->debug.regenerate = false;
@@ -779,7 +908,7 @@ bool app_frame(App *a) {
     }
     if (!a->world_live && a->input.r_pressed) {
         app_new_match(a, a->last_seed + 1u);
-    } else if (a->world_live && !a->workshop) {
+    } else if (a->world_live && !a->workshop && a->screen == HUD_SCREEN_PLAY && !a->paused) {
         update_world(a, dt * a->debug.time_scale); /* an R restart inside may fail and free the world */
     }
     return a->world_live ? render_frame(a, dt) : render_error_frame(a);

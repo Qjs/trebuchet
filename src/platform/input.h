@@ -9,6 +9,7 @@ typedef struct InputState {
     bool space_down;                 /* held: charge / fire */
     bool x_pressed;                  /* edges, cleared each frame */
     bool enter_pressed;
+    bool escape_pressed; /* pause menu; only closing the window quits */
     bool r_pressed;
     bool q_pressed; /* cycle cargo */
     bool g_pressed; /* toggle the shot graph */

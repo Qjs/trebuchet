@@ -91,6 +91,7 @@ if(TREB_BUILD_GAME)
         src/render/capture.c
         src/render/minimap.c
         src/platform/input.c
+        src/platform/storage.c
         src/ui/hud.cpp
         ${TREB_FONTS_C}/font_roboto.c
         ${TREB_FONTS_C}/font_karla.c

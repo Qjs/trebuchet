@@ -43,11 +43,21 @@ cmake --build build-web -j
 | Q | - | next stone in cargo |
 | R | rescue: rig back upright at spawn | rescue |
 | G | show / hide the shot graph | show / hide the shot graph |
+| Esc | pause menu | pause menu |
 | F1 | debug panel | |
 
 After a win, R opens the workshop; after a defeat, R starts a new run.
 In the workshop, click to buy or remove upgrades and press Enter (or Sail) to
 go to the next island.
+
+## Menu, campaign and endless
+
+The game opens on the main menu. **New Campaign** is 12 islands to a victory
+screen, after which you can keep going as endless; **Endless** has no finish.
+Esc pauses (Resume, Options, Abandon run, Quit). Options (controls, display,
+audio volumes) and your bests are saved: natively in the SDL pref dir
+(`~/.local/share/QED Laboratory/Trebuchet/trebuchet.cfg` on Linux), in
+`localStorage` on the web.
 
 ## Runs and the workshop
 

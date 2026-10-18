@@ -3,6 +3,7 @@
 void input_begin_frame(InputState *in) {
     in->x_pressed = false;
     in->enter_pressed = false;
+    in->escape_pressed = false;
     in->r_pressed = false;
     in->q_pressed = false;
     in->g_pressed = false;
@@ -53,7 +54,7 @@ static void handle_key(InputState *in, SDL_Scancode sc, bool down, bool repeat) 
         in->f1_pressed |= down && !repeat;
         break;
     case SDL_SCANCODE_ESCAPE:
-        in->quit |= down;
+        in->escape_pressed |= down && !repeat;
         break;
     default:
         break;
