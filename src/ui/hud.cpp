@@ -78,13 +78,32 @@ static void label_at(ImDrawList *dl, ImVec2 center, const char *text, ImU32 col)
     dl->AddText(center - sz * 0.5f, col, text);
 }
 
+/* World point to screen pixels with the frame's view-projection; false when behind the camera. */
+static bool project(const HudModel *m, float x, float y, float z, ImVec2 *out) {
+    const float *vp = m->view_proj;
+    const float w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+    if (w <= 0.0f) {
+        return false;
+    }
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    const float nx = (vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w;
+    const float ny = (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w;
+    *out = ImVec2((nx * 0.5f + 0.5f) * disp.x, (1.0f - (ny * 0.5f + 0.5f)) * disp.y);
+    return true;
+}
+
 static void stone_labels(const HudModel *m) {
     if (!m->scatter || !m->view_proj || (m->state != MATCH_DRIVING && m->state != MATCH_AIMING)) {
         return;
     }
-    const ImVec2 disp = ImGui::GetIO().DisplaySize;
     ImDrawList *dl = ImGui::GetForegroundDrawList();
-    const float *vp = m->view_proj;
+    if (m->nearest_cache >= 0) {
+        const b3Vec3 c = m->scatter->caches[m->nearest_cache].pos;
+        ImVec2 pt;
+        if (project(m, c.x, c.y + 1.2f, c.z, &pt)) {
+            label_at(dl, pt, "E: open cache", IM_COL32(255, 220, 60, 255));
+        }
+    }
     for (int i = 0; i < m->scatter->stone_count; ++i) {
         const ScatterStone &st = m->scatter->stones[i];
         const float dx = st.pos.x - m->treb_pos.x;
@@ -92,16 +111,10 @@ static void stone_labels(const HudModel *m) {
         if (dx * dx + dz * dz > m->pickup_radius * m->pickup_radius) {
             continue;
         }
-        const float x = st.pos.x;
-        const float y = st.pos.y + 1.2f;
-        const float z = st.pos.z;
-        const float w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
-        if (w <= 0.0f) {
+        ImVec2 pt;
+        if (!project(m, st.pos.x, st.pos.y + 1.2f, st.pos.z, &pt)) {
             continue;
         }
-        const float nx = (vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w;
-        const float ny = (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w;
-        const ImVec2 pt((nx * 0.5f + 0.5f) * disp.x, (1.0f - (ny * 0.5f + 0.5f)) * disp.y);
         const bool nearest = i == m->nearest_stone;
         char buf[48];
         snprintf(buf, sizeof buf, "%.0f kg", static_cast<double>(st.mass));
@@ -243,15 +256,22 @@ static ImU32 state_color(MatchState st) {
 
 static void status_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
     const float s = b.s;
-    ImVec2 o = card(b, lo, hi, "STATUS");
+    char buf[32];
+    snprintf(buf, sizeof buf, "ISLAND %d", m->run ? m->run->island : 1);
+    ImVec2 o = card(b, lo, hi, buf);
     put(b, s_font_body, b.f * 1.35f, o, state_color(m->state), state_title(m->state));
     o.y += b.f * 1.35f + 6.0f * s;
-    const float lw = put(b, s_font_body, b.f, o, COL_DIM, "Castle ");
-    char buf[32];
+    float lw = put(b, s_font_body, b.f, o, COL_DIM, "Castle ");
     snprintf(buf, sizeof buf, "%.0f m", static_cast<double>(m->distance_m));
     put(b, s_font_mono, b.f, ImVec2(o.x + lw, o.y), COL_TEXT, buf);
+    if (m->run) {
+        o.y += b.f + 4.0f * s;
+        lw = put(b, s_font_body, b.f, o, COL_DIM, "Scrap ");
+        snprintf(buf, sizeof buf, "%d", m->run->scrap);
+        put(b, s_font_mono, b.f, ImVec2(o.x + lw, o.y), COL_GOLD, buf);
+    }
     if (m->state == MATCH_DRIVING || m->state == MATCH_AIMING) {
-        key_hint(b, ImVec2(o.x, hi.y - b.f * 0.8f - 14.0f * s), "R", "restart");
+        key_hint(b, ImVec2(o.x, hi.y - b.f * 0.8f - 12.0f * s), "R", "rescue");
     }
 }
 
@@ -392,6 +412,9 @@ static const char *bar_prompt(const HudModel *m) {
     const bool empty = !m->cargo || m->cargo->count == 0;
     switch (m->state) {
     case MATCH_DRIVING:
+        if (m->nearest_cache >= 0) {
+            return "Press E to open the cache";
+        }
         if (m->nearest_stone >= 0) {
             return m->cargo && cargo_is_full(m->cargo) ? "Cargo full" : "Press E to pick up the stone";
         }
@@ -409,9 +432,9 @@ static const char *bar_prompt(const HudModel *m) {
     case MATCH_FLIGHT:
         return "Stone in flight";
     case MATCH_WON:
-        return "Castle destroyed! R: next island";
+        return "Castle destroyed! R: to the workshop";
     case MATCH_LOST:
-        return "R: retry this island";
+        return "Run over. R: start a new run";
     }
     return "";
 }
@@ -539,6 +562,15 @@ static void map_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
     if (m->stone_in_flight) {
         dl->AddCircleFilled(map_point(m, o, size, m->stone_pos.x, m->stone_pos.z), 3.0f * s, COL_STONE);
     }
+    for (int i = 0; m->show_caches && m->scatter && i < m->scatter->cache_count; ++i) {
+        const b3Vec3 cp = m->scatter->caches[i].pos;
+        if (hypotf(cp.x - m->treb_pos.x, cp.z - m->treb_pos.z) <= m->cache_reveal_radius) {
+            const ImVec2 q = map_point(m, o, size, cp.x, cp.z);
+            const ImVec2 h(3.0f * s, 3.0f * s);
+            dl->AddRectFilled(q - h, q + h, COL_GOLD);
+            dl->AddRect(q - h, q + h, COL_OUTLINE);
+        }
+    }
     dl->PopClipRect();
     put(b, s_font_title, b.f * 0.7f, o + ImVec2(4.0f * s, 2.0f * s), fade(COL_TEXT, 0.8f), "N");
 }
@@ -632,7 +664,7 @@ static void bottom_bar(const HudModel *m) {
     }
 }
 
-/* Victory / defeat panel: centered over a dimmed screen, styled like the bar's cards. */
+/* Victory (reward breakdown) or run over (summary): centered over a dimmed screen, styled like the bar's cards. */
 static void result_overlay(const HudModel *m) {
     if (m->state != MATCH_WON && m->state != MATCH_LOST) {
         return;
@@ -645,10 +677,12 @@ static void result_overlay(const HudModel *m) {
     const float s = b.s;
     const bool won = m->state == MATCH_WON;
     const ImU32 accent = state_color(m->state);
+    const float row = b.f + 7.0f * s;
+    const int rows = won ? m->reward_count + 2 : 2; /* header + reward lines + run total, or islands + score */
 
     b.dl->AddRectFilled(ImVec2(0.0f, 0.0f), disp, IM_COL32(0, 0, 0, 90));
-    const ImVec2 size(fminf(440.0f * s, disp.x - 32.0f), 190.0f * s);
-    const ImVec2 lo(floorf((disp.x - size.x) * 0.5f), floorf(disp.y * 0.36f - size.y * 0.5f));
+    const ImVec2 size(fminf(460.0f * s, disp.x - 32.0f), 170.0f * s + static_cast<float>(rows) * row);
+    const ImVec2 lo(floorf((disp.x - size.x) * 0.5f), floorf(fmaxf(16.0f, disp.y * 0.4f - size.y * 0.5f)));
     const ImVec2 hi = lo + size;
     const float cx = (lo.x + hi.x) * 0.5f;
     b.dl->AddRectFilled(lo, hi, COL_CARD | IM_COL32_A_MASK, 8.0f * s);
@@ -657,22 +691,228 @@ static void result_overlay(const HudModel *m) {
     b.dl->PopClipRect();
     b.dl->AddRect(lo, hi, fade(accent, 0.8f), 8.0f * s, 1.5f * s);
 
+    char title[32];
+    if (won) {
+        snprintf(title, sizeof title, "ISLAND %d CLEARED", m->run ? m->run->island : 1);
+    } else {
+        snprintf(title, sizeof title, "RUN OVER");
+    }
     float y = lo.y + 20.0f * s;
-    put(b, s_font_title, b.f * 0.85f, ImVec2(cx, y), COL_BRASS, won ? "ISLAND CLEARED" : "ISLAND LOST", 0.5f);
+    put(b, s_font_title, b.f * 0.85f, ImVec2(cx, y), COL_BRASS, title, 0.5f);
     y += b.f * 0.85f + 8.0f * s;
-    const float big = b.f * 2.6f;
+    const float big = b.f * 2.4f;
     put(b, s_font_body, big, ImVec2(cx, y), accent, state_title(m->state), 0.5f);
-    y += big + 6.0f * s;
-    b.dl->AddLine(ImVec2(cx - 70.0f * s, y), ImVec2(cx + 70.0f * s, y), fade(COL_CARD_EDGE, 0.9f), 1.0f * s);
-    y += 10.0f * s;
+    y += big + 4.0f * s;
     const char *reason = won ? "The castle has fallen."
                              : (m->lose_reason == LOSE_SUNK ? "Your trebuchet sank." : "Out of stones.");
     put(b, s_font_body, b.f, ImVec2(cx, y), COL_TEXT, reason, 0.5f);
+    y += b.f + 12.0f * s;
+    b.dl->AddLine(ImVec2(lo.x + 24.0f * s, y), ImVec2(hi.x - 24.0f * s, y), COL_CARD_EDGE, 1.0f * s);
+    y += 10.0f * s;
 
-    const char *action = won ? "sail to the next island" : "retry this island";
+    /* Two right-aligned numeric columns: Scrap and score. */
+    const float left = lo.x + 28.0f * s;
+    const float col_scrap = hi.x - 120.0f * s;
+    const float col_score = hi.x - 28.0f * s;
+    char buf[48];
+    if (won) {
+        put(b, s_font_title, b.f * 0.7f, ImVec2(col_scrap, y), COL_DIM, "SCRAP", 1.0f);
+        put(b, s_font_title, b.f * 0.7f, ImVec2(col_score, y), COL_DIM, "SCORE", 1.0f);
+        y += b.f * 0.7f + 8.0f * s;
+        for (int i = 0; i < m->reward_count; ++i) {
+            const RewardLine &l = m->rewards[i];
+            const float lw = put(b, s_font_body, b.f, ImVec2(left, y), COL_TEXT, REWARDS[l.id].label);
+            if (l.count > 1) {
+                snprintf(buf, sizeof buf, "x%d", l.count);
+                put(b, s_font_mono, b.f * 0.85f, ImVec2(left + lw + 8.0f * s, y + b.f * 0.1f), COL_DIM, buf);
+            }
+            snprintf(buf, sizeof buf, "+%d", l.scrap);
+            put(b, s_font_mono, b.f, ImVec2(col_scrap, y), COL_GOLD, buf, 1.0f);
+            snprintf(buf, sizeof buf, "+%d", l.score);
+            put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_DIM, buf, 1.0f);
+            y += row;
+        }
+        if (m->run) {
+            put(b, s_font_title, b.f * 0.85f, ImVec2(left, y + b.f * 0.1f), COL_BRASS, "RUN TOTAL");
+            snprintf(buf, sizeof buf, "%d", m->run->scrap);
+            put(b, s_font_mono, b.f, ImVec2(col_scrap, y), COL_GOLD, buf, 1.0f);
+            snprintf(buf, sizeof buf, "%d", m->run->score);
+            put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_TEXT, buf, 1.0f);
+        }
+    } else if (m->run) {
+        put(b, s_font_body, b.f, ImVec2(left, y), COL_DIM, "Islands cleared");
+        snprintf(buf, sizeof buf, "%d", m->run->island - 1);
+        put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_TEXT, buf, 1.0f);
+        y += row;
+        put(b, s_font_body, b.f, ImVec2(left, y), COL_DIM, "Final score");
+        snprintf(buf, sizeof buf, "%d", m->run->score);
+        put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_GOLD, buf, 1.0f);
+    }
+
+    const char *action = won ? "to the workshop" : "start a new run";
     const float kw = fmaxf(text_w(s_font_mono, b.f * 0.8f, "R") + 8.0f * s, b.f * 0.8f + 4.0f * s);
     const float hint_w = kw + 5.0f * s + text_w(s_font_body, b.f * 0.8f, action);
     key_hint(b, ImVec2(cx - hint_w * 0.5f, hi.y - b.f * 0.8f - 20.0f * s), "R", action);
+}
+
+/* ---- Workshop: between islands, spend Scrap on upgrades (mouse-driven ImGui window) ---- */
+
+static ImVec4 col4(ImU32 c) {
+    return ImGui::ColorConvertU32ToFloat4(c);
+}
+
+static void upgrade_card(const Run *r, int id, ImVec2 size, float s, HudActions *act) {
+    const UpgradeInfo &u = UPGRADES[id];
+    const bool owned = run_owns(r, static_cast<UpgradeId>(id));
+    const bool removable = (r->this_visit >> id) & 1u;
+    ImGui::PushStyleColor(ImGuiCol_Border, col4(owned ? COL_GOLD : COL_CARD_EDGE));
+    ImGui::PushID(id);
+    ImGui::BeginChild("card", size, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+    ImGui::PushFont(s_font_body, 17.0f * s);
+    ImGui::TextUnformatted(u.name);
+    ImGui::PopFont();
+    ImGui::PushFont(s_font_body, 14.0f * s);
+    ImGui::TextColored(col4(IM_COL32(120, 210, 120, 255)), "+ %s", u.benefit);
+    ImGui::TextColored(col4(IM_COL32(230, 110, 100, 255)), "- %s", u.drawback);
+    ImGui::PopFont();
+    ImGui::PushFont(s_font_mono, 14.0f * s);
+    ImGui::TextColored(col4(COL_DIM), "Mass %d", u.mass);
+    ImGui::SameLine();
+    char price[24];
+    snprintf(price, sizeof price, "%d Scrap", u.cost);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(price).x);
+    ImGui::TextColored(col4(COL_GOLD), "%s", price);
+    ImGui::PopFont();
+
+    /* Button pinned to the card's bottom edge. */
+    const float bh = ImGui::GetFrameHeight();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetContentRegionAvail().y - bh);
+    const ImVec2 bsize(-FLT_MIN, 0.0f);
+    char label[32];
+    if (removable) {
+        snprintf(label, sizeof label, "Remove (+%d)", u.cost);
+        if (ImGui::Button(label, bsize)) {
+            act->refund = id;
+        }
+    } else {
+        const RunBuyBlock why = run_buy_block(r, static_cast<UpgradeId>(id));
+        if (why == RUN_BUY_OK) {
+            if (ImGui::Button("Buy", bsize)) {
+                act->buy = id;
+            }
+        } else {
+            if (why == RUN_BUY_OWNED) {
+                snprintf(label, sizeof label, "Owned");
+            } else if (why == RUN_BUY_SCRAP) {
+                snprintf(label, sizeof label, "Need %d Scrap", u.cost);
+            } else {
+                snprintf(label, sizeof label, "Too heavy");
+            }
+            ImGui::BeginDisabled();
+            ImGui::Button(label, bsize);
+            ImGui::EndDisabled();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopID();
+    ImGui::PopStyleColor();
+}
+
+static void workshop_window(const HudModel *m, HudActions *act) {
+    const Run *r = m->run;
+    if (!r) {
+        return;
+    }
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    const float s = layout_scale(disp);
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), disp, IM_COL32(6, 8, 12, 170));
+
+    const int cols = disp.x < 640.0f ? 2 : 3;
+    const float width = fminf(cols == 3 ? 780.0f * s : 520.0f * s, disp.x - 24.0f);
+    ImGui::SetNextWindowPos(disp * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col4(COL_CARD | IM_COL32_A_MASK));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, col4(IM_COL32(18, 22, 30, 255)));
+    ImGui::PushStyleColor(ImGuiCol_Border, col4(fade(COL_BRASS, 0.8f)));
+    ImGui::PushStyleColor(ImGuiCol_Text, col4(COL_TEXT));
+    ImGui::PushStyleColor(ImGuiCol_Button, col4(IM_COL32(70, 56, 32, 255)));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, col4(IM_COL32(120, 92, 46, 255)));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, col4(IM_COL32(160, 122, 58, 255)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * s, 16.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f * s, 8.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * s, 5.0f * s));
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
+    if (ImGui::Begin("Workshop", nullptr, flags)) {
+        ImGui::PushFont(s_font_title, 15.0f * s);
+        ImGui::TextColored(col4(COL_BRASS), "WORKSHOP");
+        ImGui::SameLine();
+        ImGui::TextColored(col4(COL_DIM), "  island %d cleared", r->island);
+        ImGui::PopFont();
+
+        ImGui::PushFont(s_font_body, 16.0f * s);
+        ImGui::TextColored(col4(COL_DIM), "Scrap");
+        ImGui::SameLine();
+        ImGui::PushFont(s_font_mono, 20.0f * s);
+        ImGui::TextColored(col4(COL_GOLD), "%d", r->scrap);
+        ImGui::PopFont();
+        ImGui::SameLine(0.0f, 28.0f * s);
+        ImGui::TextColored(col4(COL_DIM), "Score");
+        ImGui::SameLine();
+        ImGui::PushFont(s_font_mono, 20.0f * s);
+        ImGui::Text("%d", r->score);
+        ImGui::PopFont();
+
+        /* Equipment mass meter: one segment per unit of chassis capacity. */
+        ImGui::SameLine(0.0f, 28.0f * s);
+        const int used = run_mass_used(r);
+        ImGui::TextColored(col4(COL_DIM), "Equipment %d / %d", used, RUN_CHASSIS_CAPACITY);
+        ImGui::SameLine();
+        const ImVec2 p = ImGui::GetCursorScreenPos() + ImVec2(0.0f, 4.0f * s);
+        const float seg_w = 14.0f * s;
+        const float seg_h = ImGui::GetTextLineHeight() - 6.0f * s;
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        for (int i = 0; i < RUN_CHASSIS_CAPACITY; ++i) {
+            const ImVec2 a(p.x + static_cast<float>(i) * (seg_w + 3.0f * s), p.y);
+            dl->AddRectFilled(a, a + ImVec2(seg_w, seg_h), i < used ? COL_BRASS : COL_SOCKET, 2.0f * s);
+            dl->AddRect(a, a + ImVec2(seg_w, seg_h), COL_SOCKET_RIM, 2.0f * s);
+        }
+        ImGui::Dummy(ImVec2(static_cast<float>(RUN_CHASSIS_CAPACITY) * (seg_w + 3.0f * s), seg_h));
+        ImGui::PopFont();
+        ImGui::Spacing();
+
+        const ImGuiStyle &st = ImGui::GetStyle();
+        const float card_w = (ImGui::GetContentRegionAvail().x - st.ItemSpacing.x * static_cast<float>(cols - 1)) /
+                             static_cast<float>(cols);
+        const ImVec2 card_size(card_w, 150.0f * s);
+        for (int i = 0; i < UPG_COUNT; ++i) {
+            if (i % cols != 0) {
+                ImGui::SameLine();
+            }
+            upgrade_card(r, i, card_size, s, act);
+        }
+
+        ImGui::Spacing();
+        ImGui::PushFont(s_font_body, 14.0f * s);
+        ImGui::TextColored(col4(COL_DIM), "Purchases this visit can be removed. Unspent Scrap carries over.");
+        ImGui::PopFont();
+        ImGui::PushFont(s_font_body, 17.0f * s);
+        char sail[48];
+        snprintf(sail, sizeof sail, "Sail to island %d  (Enter)", r->island + 1);
+        const float bw = ImGui::CalcTextSize(sail).x + 2.0f * st.FramePadding.x + 20.0f * s;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - bw);
+        if (ImGui::Button(sail, ImVec2(bw, 0.0f))) {
+            act->sail = true;
+        }
+        ImGui::PopFont();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(7);
+    ImGui::PopStyleColor(7);
 }
 
 static ImPlotPoint kinetic_kj(int i, void *log) {
@@ -763,12 +1003,14 @@ static void debug_window(const HudModel *m, HudDebug *d) {
     ImGui::End();
 }
 
-void hud_frame(const HudModel *m, HudDebug *debug) {
+void hud_frame(const HudModel *m, HudDebug *debug, HudActions *act) {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     if (m->world_error) {
         error_overlay();
+    } else if (m->workshop) {
+        workshop_window(m, act);
     } else {
         if (m->cargo) {
             if (m->cargo->count > s_prev_cargo) {

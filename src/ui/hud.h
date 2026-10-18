@@ -14,6 +14,7 @@ extern "C" {
 #include "world/cargo.h"
 #include "world/island.h"
 #include "world/match.h"
+#include "world/run.h"
 #include "world/scatter.h"
 #include "world/shot_log.h"
 #include "world/trebuchet.h"
@@ -42,13 +43,29 @@ typedef struct HudModel {
     const Scatter *scatter; /* minimap stones + labels */
     const float *view_proj; /* column-major 4x4 for projecting labels; NULL = no labels */
     float pickup_radius;
-    int nearest_stone;      /* -1 none */
+    int nearest_stone;      /* stone that E would pick up, -1 none */
     float selected_mass;    /* stone on the arm (aiming), 0 none */
     float predicted_speed;  /* m/s at full power for the selected stone, 0 none */
 
     /* Shot graph: the latest shot's flight record (skipped when NULL or nearly empty) */
     const ShotLog *shot;
+
+    /* Run */
+    const Run *run;             /* NULL on the error frame */
+    bool workshop;              /* workshop screen: the workshop window replaces the island HUD */
+    const RewardLine *rewards;  /* the island just won (victory panel) */
+    int reward_count;
+    int nearest_cache;          /* cache that E would open, -1 none */
+    bool show_caches;           /* Surveyor's Lens: caches near the rig on the minimap */
+    float cache_reveal_radius;
 } HudModel;
+
+/* Workshop clicks, filled by hud_frame and acted on by the app. */
+typedef struct HudActions {
+    int buy;    /* UpgradeId, -1 none */
+    int refund; /* UpgradeId, -1 none */
+    bool sail;
+} HudActions;
 
 typedef struct HudDebug {
     bool show;
@@ -63,7 +80,7 @@ void hud_shutdown(void);
 void hud_process_event(const SDL_Event *e);
 bool hud_wants_mouse(void);
 bool hud_wants_keyboard(void);
-void hud_frame(const HudModel *m, HudDebug *debug);
+void hud_frame(const HudModel *m, HudDebug *debug, HudActions *act);
 
 #ifdef __cplusplus
 }

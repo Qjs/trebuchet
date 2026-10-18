@@ -23,6 +23,7 @@ typedef struct ShotLaunch {
     float power; /* 0..1 */
     float mass;  /* kg */
     float yaw;   /* trebuchet_yaw at release */
+    b3Vec3 pos;  /* predicted release point when fired */
 } ShotLaunch;
 
 /* Flight record of the latest shot. It persists after the stone lands, until the next shot_log_begin. */

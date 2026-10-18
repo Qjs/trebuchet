@@ -2,6 +2,7 @@
 
 void input_begin_frame(InputState *in) {
     in->x_pressed = false;
+    in->enter_pressed = false;
     in->r_pressed = false;
     in->q_pressed = false;
     in->e_pressed = false;
@@ -27,6 +28,10 @@ static void handle_key(InputState *in, SDL_Scancode sc, bool down, bool repeat) 
         break;
     case SDL_SCANCODE_SPACE:
         in->space_down = down;
+        break;
+    case SDL_SCANCODE_RETURN:
+    case SDL_SCANCODE_KP_ENTER:
+        in->enter_pressed |= down && !repeat;
         break;
     case SDL_SCANCODE_X:
         in->x_pressed |= down && !repeat;
