@@ -1,6 +1,7 @@
 #ifndef TREB_WORLD_RUN_H
 #define TREB_WORLD_RUN_H
 
+#include "world/castle_genome.h"
 #include "world/run_tuning.h"
 #include "world/trebuchet.h"
 
@@ -40,6 +41,8 @@ typedef struct Run {
     int score;
     int level[UPG_COUNT];      /* levels owned per track */
     int this_visit[UPG_COUNT]; /* of those, bought during the current workshop visit (refundable) */
+    uint32_t castle_seed;      /* drives castle growth for the whole run */
+    CastleGenome castle;       /* the current tier's castle */
 } Run;
 
 /* What happened on the island just won; filled by the app. */
@@ -61,7 +64,12 @@ typedef struct RewardLine {
 
 typedef enum RunBuyBlock { RUN_BUY_OK, RUN_BUY_MAX, RUN_BUY_SCRAP, RUN_BUY_MASS } RunBuyBlock;
 
-void run_start(Run *r);
+/* A fresh run: island 1, no Scrap or upgrades, the base castle. */
+void run_start(Run *r, uint32_t castle_seed);
+/* Islands 1-2 are tier 1, 3-4 tier 2, ... (RUN_ISLANDS_PER_TIER per tier). */
+int run_tier(const Run *r);
+/* Reward multiplier for the current tier. */
+float run_tier_multiplier(const Run *r);
 /* Cost of buying level `level` (1-based) of a track. */
 int run_level_cost(UpgradeId id, int level);
 /* Cost of the next level, or 0 at max level. */
@@ -79,10 +87,14 @@ bool run_buy(Run *r, UpgradeId id);
 bool run_refund(Run *r, UpgradeId id);
 /* Entering the workshop: earlier purchases become permanent. */
 void run_begin_visit(Run *r);
-void run_next_island(Run *r);
+/* Advances to the next island; on the first island of a new tier the castle grows (log may be NULL). */
+void run_next_island(Run *r, CastleMutationLog *log);
+/* The castle the next island will have, without advancing (workshop preview). */
+CastleGenome run_preview_next_castle(const Run *r, CastleMutationLog *log);
 /* The base spec with every upgrade level applied. */
 TrebuchetSpec run_spec(const TrebuchetSpec *base, const Run *r);
-/* Pays an island win into the run; fills out with the applicable lines and returns how many. */
+/* Pays an island win into the run (scaled by the tier multiplier); fills out with the applicable lines
+ * and returns how many. */
 int run_award(Run *r, const IslandStats *st, RewardLine out[REWARD_COUNT]);
 
 #endif

@@ -1,9 +1,11 @@
 #include "world/run.h"
 #include "unity.h"
 
+#include <math.h>
+
 void test_run_start_resets(void) {
     Run r = {.island = 4, .scrap = 99, .score = 1234, .level = {2, 1}, .this_visit = {1}};
-    run_start(&r);
+    run_start(&r, 1u);
     TEST_ASSERT_EQUAL_INT(1, r.island);
     TEST_ASSERT_EQUAL_INT(0, r.scrap);
     TEST_ASSERT_EQUAL_INT(0, r.score);
@@ -27,7 +29,7 @@ void test_run_level_costs_escalate(void) {
 
 void test_run_buy_levels_until_max(void) {
     Run r;
-    run_start(&r);
+    run_start(&r, 1u);
     r.scrap = 100000;
     int spent = 0;
     for (int k = 1; k <= UPGRADES[UPG_LENS].max_level; ++k) {
@@ -43,7 +45,7 @@ void test_run_buy_levels_until_max(void) {
 
 void test_run_buy_needs_scrap(void) {
     Run r;
-    run_start(&r);
+    run_start(&r, 1u);
     r.scrap = run_level_cost(UPG_GEARING, 1) - 1;
     TEST_ASSERT_EQUAL_INT(RUN_BUY_SCRAP, run_buy_block(&r, UPG_GEARING));
     r.scrap += 1;
@@ -53,7 +55,7 @@ void test_run_buy_needs_scrap(void) {
 
 void test_run_mass_budget_and_chassis(void) {
     Run r;
-    run_start(&r);
+    run_start(&r, 1u);
     r.scrap = 100000;
     for (int k = 0; k < 6; ++k) {
         TEST_ASSERT_TRUE(run_buy(&r, UPG_RACK)); /* 6 */
@@ -73,7 +75,7 @@ void test_run_mass_budget_and_chassis(void) {
 
 void test_run_refund_only_this_visit(void) {
     Run r;
-    run_start(&r);
+    run_start(&r, 1u);
     r.scrap = 1000;
     TEST_ASSERT_TRUE(run_buy(&r, UPG_RACK));
     run_begin_visit(&r);
@@ -90,7 +92,7 @@ void test_run_refund_only_this_visit(void) {
 
 void test_run_award_minimal_win(void) {
     Run r;
-    run_start(&r);
+    run_start(&r, 1u);
     IslandStats st = {.shots_fired = 4, .topple_shot_range = 90.0f, .seconds = RUN_PAR_SECONDS + 1.0f};
     RewardLine lines[REWARD_COUNT];
     int n = run_award(&r, &st, lines);
@@ -102,7 +104,7 @@ void test_run_award_minimal_win(void) {
 
 void test_run_award_all_bonuses(void) {
     Run r;
-    run_start(&r);
+    run_start(&r, 1u);
     IslandStats st = {.shots_fired = 1,
                       .toppled_by_first = true,
                       .topple_shot_range = RUN_LONG_SHOT_METERS + 10.0f,
@@ -130,7 +132,7 @@ void test_run_award_all_bonuses(void) {
 void test_run_spec_identity_and_levels(void) {
     TrebuchetSpec base = trebuchet_default_spec();
     Run r;
-    run_start(&r);
+    run_start(&r, 1u);
     TrebuchetSpec none = run_spec(&base, &r);
     TEST_ASSERT_EQUAL_MEMORY(&base, &none, sizeof base);
 
@@ -155,4 +157,50 @@ void test_run_spec_identity_and_levels(void) {
                              s.extra_chassis_mass);
     TEST_ASSERT_FLOAT_WITHIN(1e-4f, base.pickup_radius * (1.0f + RUN_LENS_PICKUP_PER_LEVEL), s.pickup_radius);
     TEST_ASSERT_EQUAL_FLOAT(RUN_LENS_REVEAL_PER_LEVEL, run_lens_reveal(&r));
+}
+
+void test_run_tiers_every_two_islands(void) {
+    Run r;
+    run_start(&r, 1u);
+    static const int TIERS[7] = {1, 1, 2, 2, 3, 3, 4};
+    for (int i = 0; i < 7; ++i) {
+        TEST_ASSERT_EQUAL_INT(TIERS[i], run_tier(&r));
+        run_next_island(&r, NULL);
+    }
+}
+
+void test_run_award_scales_with_tier(void) {
+    Run r;
+    run_start(&r, 1u);
+    r.island = 5; /* tier 3: x2.0 */
+    IslandStats st = {.shots_fired = 3, .seconds = RUN_PAR_SECONDS + 1.0f, .caches_found = 1};
+    RewardLine lines[REWARD_COUNT];
+    int n = run_award(&r, &st, lines);
+    TEST_ASSERT_EQUAL_INT(2, n);
+    float mult = 1.0f + 2.0f * RUN_TIER_REWARD_STEP;
+    TEST_ASSERT_EQUAL_INT((int)lroundf((float)REWARDS[REWARD_CLEARED].scrap * mult), lines[0].scrap);
+    TEST_ASSERT_EQUAL_INT((int)lroundf((float)REWARDS[REWARD_CACHE].score * mult), lines[1].score);
+    TEST_ASSERT_EQUAL_INT(lines[0].scrap + lines[1].scrap, r.scrap);
+}
+
+void test_run_castle_grows_on_new_tiers_only(void) {
+    Run r;
+    run_start(&r, 7u);
+    CastleGenome base = castle_genome_base();
+    TEST_ASSERT_EQUAL_MEMORY(&base, &r.castle, sizeof base);
+    CastleMutationLog log;
+    run_next_island(&r, &log); /* island 2: still tier 1 */
+    TEST_ASSERT_EQUAL_INT(0, log.count);
+    TEST_ASSERT_EQUAL_MEMORY(&base, &r.castle, sizeof base);
+    CastleMutationLog preview_log;
+    CastleGenome preview = run_preview_next_castle(&r, &preview_log);
+    run_next_island(&r, &log); /* island 3: tier 2 grows */
+    TEST_ASSERT_GREATER_THAN_INT(0, log.count);
+    TEST_ASSERT_EQUAL_INT(preview_log.count, log.count);
+    TEST_ASSERT_EQUAL_MEMORY(&preview, &r.castle, sizeof preview); /* the workshop preview is what you get */
+    CastleGenome tier2 = r.castle;
+    run_next_island(&r, &log); /* island 4: same tier */
+    TEST_ASSERT_EQUAL_MEMORY(&tier2, &r.castle, sizeof tier2);
+    run_start(&r, 7u);
+    TEST_ASSERT_EQUAL_MEMORY(&base, &r.castle, sizeof base); /* a new run starts over */
 }

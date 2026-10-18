@@ -44,6 +44,14 @@ void test_castle_crown_shares_keep_body(void);
 void test_castle_topples_from_descending_mid_hit(void);
 void test_castle_topples_from_level_low_hit(void);
 void test_castle_survives_weak_hit(void);
+/* test_castle_genome.c */
+void test_castle_genome_base_is_todays_keep(void);
+void test_castle_tipping_energy_hand_calc(void);
+void test_castle_walls_face_the_spawn(void);
+void test_castle_full_genome_stands(void);
+void test_castle_growth_is_deterministic(void);
+void test_castle_growth_follows_the_band_and_lineage(void);
+void test_castle_tier4_toppled_by_strong_crown_hit(void);
 void test_island_same_seed_is_identical(void);
 void test_island_different_seeds_differ(void);
 void test_island_heights_in_range_with_land_and_sea(void);
@@ -96,6 +104,9 @@ void test_run_refund_only_this_visit(void);
 void test_run_award_minimal_win(void);
 void test_run_award_all_bonuses(void);
 void test_run_spec_identity_and_levels(void);
+void test_run_tiers_every_two_islands(void);
+void test_run_award_scales_with_tier(void);
+void test_run_castle_grows_on_new_tiers_only(void);
 /* test_scatter.c */
 void test_scatter_is_deterministic(void);
 void test_scatter_stones_respect_rules(void);
@@ -146,6 +157,13 @@ int main(void) {
     RUN_TEST(test_castle_topples_from_descending_mid_hit);
     RUN_TEST(test_castle_topples_from_level_low_hit);
     RUN_TEST(test_castle_survives_weak_hit);
+    RUN_TEST(test_castle_genome_base_is_todays_keep);
+    RUN_TEST(test_castle_tipping_energy_hand_calc);
+    RUN_TEST(test_castle_walls_face_the_spawn);
+    RUN_TEST(test_castle_full_genome_stands);
+    RUN_TEST(test_castle_growth_is_deterministic);
+    RUN_TEST(test_castle_growth_follows_the_band_and_lineage);
+    RUN_TEST(test_castle_tier4_toppled_by_strong_crown_hit);
     RUN_TEST(test_island_same_seed_is_identical);
     RUN_TEST(test_island_different_seeds_differ);
     RUN_TEST(test_island_heights_in_range_with_land_and_sea);
@@ -195,6 +213,9 @@ int main(void) {
     RUN_TEST(test_run_award_minimal_win);
     RUN_TEST(test_run_award_all_bonuses);
     RUN_TEST(test_run_spec_identity_and_levels);
+    RUN_TEST(test_run_tiers_every_two_islands);
+    RUN_TEST(test_run_award_scales_with_tier);
+    RUN_TEST(test_run_castle_grows_on_new_tiers_only);
     RUN_TEST(test_scatter_is_deterministic);
     RUN_TEST(test_scatter_stones_respect_rules);
     RUN_TEST(test_scatter_nearest_stone_and_remove);

@@ -155,7 +155,7 @@ static bool app_new_match(App *a, uint32_t seed) {
             island_free(&a->island);
             continue;
         }
-        castle_build(&a->castle, &a->physics, seed, a->placement.castle_base);
+        castle_build(&a->castle, &a->physics, &a->run.castle, a->placement.castle_base, a->placement.treb_yaw);
         TrebuchetSpec spec = run_spec(&a->debug.spec, &a->run);
         trebuchet_build(&a->treb, &a->physics, &spec, a->placement.treb_pos, a->placement.treb_yaw,
                         a->island.sea_level - 1.0f);
@@ -263,7 +263,7 @@ static void update_world(App *a, float dt) {
             run_begin_visit(&a->run);
             a->workshop = true;
         } else if (s == MATCH_LOST) {
-            run_start(&a->run); /* defeat ends the run */
+            run_start(&a->run, a->match.seed + 1u); /* defeat ends the run */
             app_new_match(a, a->match.seed + 1u);
         } else {
             rescue_rig(a);
@@ -587,7 +587,7 @@ static void apply_workshop(App *a, const HudActions *act) {
         run_refund(&a->run, (UpgradeId)act->refund);
     }
     if (act->sail || a->input.enter_pressed) {
-        run_next_island(&a->run);
+        run_next_island(&a->run, NULL);
         a->workshop = false;
         app_new_match(a, a->match.seed + 1u);
     }
@@ -685,7 +685,7 @@ App *app_create(uint32_t seed) {
     a->water = upload_and_free(v, n);
 
     camera_init(&a->camera);
-    run_start(&a->run);
+    run_start(&a->run, seed);
     a->debug = (HudDebug){.show = false, .time_scale = 1.0f, .seed_input = (int)seed,
                           .regenerate = false, .spec = trebuchet_default_spec()};
     if (!app_new_match(a, seed)) {

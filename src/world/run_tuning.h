@@ -51,8 +51,44 @@
     X(RUN_CHASSIS_CAPACITY_PER_LEVEL, int, 3)         \
     X(RUN_CHASSIS_MASS_PER_LEVEL, float, 150.0f)
 
+/* Castle growth: one weighted mutation draw at a time until the tier's difficulty band is reached.
+ * X(id, label, weight) */
+#define TREB_CASTLE_MUTATIONS(X)                 \
+    X(MUT_WIDEN, "Wider keep", 3)                \
+    X(MUT_TALLER, "Taller keep", 2)              \
+    X(MUT_HEAVY_CROWN, "Heavier crown", 2)       \
+    X(MUT_HEAVY_SHAFT, "Heavier shaft", 2)       \
+    X(MUT_PLINTH, "Plinth step", 1)              \
+    X(MUT_WALL_COURSE, "Wall course", 3)         \
+    X(MUT_WALL_SEGMENT, "Wider wall", 2)         \
+    X(MUT_BUTTRESS, "Buttress", 2)
+
+/* X(name, type, value): tiers, the difficulty curve and mutation caps. */
+#define TREB_CASTLE_TUNING(X)                     \
+    X(RUN_ISLANDS_PER_TIER, int, 2)               \
+    X(RUN_TIER_REWARD_STEP, float, 0.5f)          \
+    X(CASTLE_BAND_LO, float, 0.5f)                \
+    X(CASTLE_BAND_HI, float, 0.7f)                \
+    X(CASTLE_W_WALL, float, 0.06f)                \
+    X(CASTLE_W_BUTTRESS, float, 0.35f)            \
+    X(CASTLE_W_PLINTH, float, 0.25f)              \
+    X(CASTLE_GROW_ATTEMPTS, int, 48)              \
+    X(CASTLE_MAX_PLINTH, int, 2)                  \
+    X(CASTLE_MAX_COURSES, int, 4)                 \
+    X(CASTLE_MAX_SEGMENTS, int, 9)                \
+    X(CASTLE_FIRST_SEGMENTS, int, 5)              \
+    X(CASTLE_MAX_BUTTRESSES, int, 3)              \
+    X(CASTLE_MAX_KEEP_HALF, float, 3.5f)          \
+    X(CASTLE_MAX_KEEP_HEIGHT, float, 9.0f)        \
+    X(CASTLE_MAX_CROWN_DENSITY, float, 10.0f)     \
+    X(CASTLE_MAX_SHAFT_DENSITY, float, 6.0f)      \
+    X(CASTLE_WIDEN_SCALE, float, 1.1f)            \
+    X(CASTLE_TALLER_STEP, float, 0.5f)            \
+    X(CASTLE_DENSITY_SCALE, float, 1.25f)
+
 #define TREB_TUNING_CONST(name, type, value) static const type name = value;
 TREB_RUN_TUNING(TREB_TUNING_CONST)
+TREB_CASTLE_TUNING(TREB_TUNING_CONST)
 #undef TREB_TUNING_CONST
 
 #endif

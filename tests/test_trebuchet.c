@@ -536,7 +536,7 @@ static float measured_release_speed(const TrebuchetSpec *spec, float mass, float
 void test_trebuchet_preview_with_all_upgrades(void) {
     TrebuchetSpec base = trebuchet_default_spec();
     Run maxed;
-    run_start(&maxed);
+    run_start(&maxed, 1u);
     for (int i = 0; i < UPG_COUNT; ++i) {
         maxed.level[i] = UPGRADES[i].max_level;
     }
