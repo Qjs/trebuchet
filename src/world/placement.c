@@ -6,7 +6,6 @@
 #include <stdlib.h>
 
 static const float CASTLE_COAST_CLEARANCE = 30.0f;
-static const float CASTLE_PAD_RADIUS = 10.0f;
 static const float LAND_MIN = 1.0f;
 static const int TREB_CLEAR_CELLS = 2;
 static const uint64_t PLACEMENT_SALT = 0x7EB0C4E7ull;
@@ -51,7 +50,7 @@ static float slope_at(const Island *is, int ix, int iz) {
     return worst;
 }
 
-bool placement_choose(Island *is, uint32_t seed, Placement *out) {
+bool placement_choose(Island *is, uint32_t seed, float pad_radius, Placement *out) {
     int n = is->params.grid_n;
     int clear_cells = (int)ceilf(CASTLE_COAST_CLEARANCE / is->spacing);
 
@@ -70,7 +69,7 @@ bool placement_choose(Island *is, uint32_t seed, Placement *out) {
         return false;
     }
     b3Vec3 castle = island_grid_pos(is, best % n, best / n);
-    island_flatten_pad(is, castle.x, castle.z, CASTLE_PAD_RADIUS, best_h);
+    island_flatten_pad(is, castle.x, castle.z, pad_radius, best_h);
 
     int *cands = malloc(sizeof(int) * (size_t)(n * n));
     if (!cands) {
@@ -103,5 +102,6 @@ bool placement_choose(Island *is, uint32_t seed, Placement *out) {
     out->castle_base = (b3Vec3){castle.x, best_h, castle.z};
     out->treb_pos = (b3Vec3){tg.x, island_height_at(is, tg.x, tg.z) + PLACEMENT_SPAWN_CLEARANCE, tg.z};
     out->treb_yaw = atan2f(castle.x - tg.x, castle.z - tg.z);
+    out->castle_radius = pad_radius;
     return true;
 }

@@ -20,7 +20,7 @@ static bool make_island(uint32_t seed, Island *is, Placement *pl) {
     if (!island_generate(is, &ip)) {
         return false;
     }
-    if (!placement_choose(is, seed, pl)) {
+    if (!placement_choose(is, seed, PLACEMENT_DEFAULT_PAD, pl)) {
         island_free(is);
         return false;
     }

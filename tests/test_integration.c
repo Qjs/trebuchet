@@ -15,7 +15,7 @@ void test_integration_trebuchet_and_castle_hold_still_on_island(void) {
         if (!island_generate(&is, &ip)) {
             continue;
         }
-        if (placement_choose(&is, s, &pl)) {
+        if (placement_choose(&is, s, PLACEMENT_DEFAULT_PAD, &pl)) {
             seed = s;
             break;
         }

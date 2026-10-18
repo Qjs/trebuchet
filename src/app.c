@@ -83,6 +83,7 @@ struct App {
     RewardLine rewards[REWARD_COUNT];
     int reward_count;
     bool workshop;      /* between islands: no simulation, the workshop window is up */
+    CastleMutationLog next_castle; /* workshop preview of the next island's castle growth */
     bool world_live;
     uint32_t last_seed; /* last seed app_new_match tried; R retries last_seed + 1 after a failure */
     float accumulator;
@@ -130,7 +131,8 @@ static bool app_new_match(App *a, uint32_t seed) {
         if (!island_generate(&a->island, &ip)) {
             continue;
         }
-        if (!placement_choose(&a->island, seed, &a->placement)) {
+        float pad = fmaxf(PLACEMENT_DEFAULT_PAD, castle_footprint(&a->run.castle) + 2.0f);
+        if (!placement_choose(&a->island, seed, pad, &a->placement)) {
             island_free(&a->island);
             continue;
         }
@@ -261,6 +263,7 @@ static void update_world(App *a, float dt) {
     if (in->r_pressed && match_can_restart(&a->match)) {
         if (s == MATCH_WON) {
             run_begin_visit(&a->run);
+            run_preview_next_castle(&a->run, &a->next_castle);
             a->workshop = true;
         } else if (s == MATCH_LOST) {
             run_start(&a->run, a->match.seed + 1u); /* defeat ends the run */
@@ -535,6 +538,7 @@ static HudModel hud_model(const App *a, const float *view_proj) {
         .run = &a->run,
         .workshop = a->workshop,
         .rewards = a->rewards,
+        .next_castle = &a->next_castle,
         .reward_count = a->reward_count,
         .nearest_cache = a->nearest_cache,
         .show_caches = a->run.level[UPG_LENS] > 0,

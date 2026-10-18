@@ -10,7 +10,7 @@ static uint32_t find_placeable(Island *is, Placement *pl) {
         if (!island_generate(is, &ip)) {
             continue;
         }
-        if (placement_choose(is, seed, pl)) {
+        if (placement_choose(is, seed, PLACEMENT_DEFAULT_PAD, pl)) {
             return seed;
         }
         island_free(is);
