@@ -88,12 +88,14 @@ void test_cargo_cycle_wraps(void);
 void test_cargo_take_selected_removes_and_clamps(void);
 /* test_run.c */
 void test_run_start_resets(void);
-void test_run_buy_rules(void);
-void test_run_buy_respects_mass_capacity(void);
+void test_run_level_costs_escalate(void);
+void test_run_buy_levels_until_max(void);
+void test_run_buy_needs_scrap(void);
+void test_run_mass_budget_and_chassis(void);
 void test_run_refund_only_this_visit(void);
 void test_run_award_minimal_win(void);
 void test_run_award_all_bonuses(void);
-void test_run_spec_identity_and_each_upgrade(void);
+void test_run_spec_identity_and_levels(void);
 /* test_scatter.c */
 void test_scatter_is_deterministic(void);
 void test_scatter_stones_respect_rules(void);
@@ -185,12 +187,14 @@ int main(void) {
     RUN_TEST(test_cargo_cycle_wraps);
     RUN_TEST(test_cargo_take_selected_removes_and_clamps);
     RUN_TEST(test_run_start_resets);
-    RUN_TEST(test_run_buy_rules);
-    RUN_TEST(test_run_buy_respects_mass_capacity);
+    RUN_TEST(test_run_level_costs_escalate);
+    RUN_TEST(test_run_buy_levels_until_max);
+    RUN_TEST(test_run_buy_needs_scrap);
+    RUN_TEST(test_run_mass_budget_and_chassis);
     RUN_TEST(test_run_refund_only_this_visit);
     RUN_TEST(test_run_award_minimal_win);
     RUN_TEST(test_run_award_all_bonuses);
-    RUN_TEST(test_run_spec_identity_and_each_upgrade);
+    RUN_TEST(test_run_spec_identity_and_levels);
     RUN_TEST(test_scatter_is_deterministic);
     RUN_TEST(test_scatter_stones_respect_rules);
     RUN_TEST(test_scatter_nearest_stone_and_remove);

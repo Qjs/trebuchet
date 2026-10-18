@@ -52,9 +52,10 @@ go to the next island.
 
 Each run is a chain of islands. Clearing an island pays Scrap (to spend) and
 score (to brag about); losing one ends the run. Hidden caches off the direct
-route pay extra. In the workshop, Scrap buys upgrades that change the rig's
-real physics (counterweight, arm, gearing, wheels, rack, lens), limited by an
-8-unit equipment mass budget.
+route pay extra. In the workshop, Scrap buys upgrade levels one at a time,
+each dearer than the last: counterweight, arm, gearing, wheels, ammo slots,
+lens and a reinforced chassis. They change the rig's real physics and are
+limited by an equipment mass budget (8 units, raised by the chassis track).
 
 All prices, rewards and upgrade effects are X-macro tables in
 `src/world/run_tuning.h`: edit and rebuild to retune.

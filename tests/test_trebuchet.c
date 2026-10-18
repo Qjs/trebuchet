@@ -511,7 +511,7 @@ void test_trebuchet_reset_pose_restores_rig(void) {
     physics_shutdown(&p);
 }
 
-/* Release speed with every upgrade owned: the preview must stay within 10% of the measured throw. */
+/* Release speed with every upgrade at max level: the preview must stay within 10% of the measured throw. */
 static float measured_release_speed(const TrebuchetSpec *spec, float mass, float *predicted) {
     Physics p;
     Trebuchet t;
@@ -535,7 +535,12 @@ static float measured_release_speed(const TrebuchetSpec *spec, float mass, float
 
 void test_trebuchet_preview_with_all_upgrades(void) {
     TrebuchetSpec base = trebuchet_default_spec();
-    TrebuchetSpec spec = run_spec(&base, (1u << UPG_COUNT) - 1u);
+    Run maxed;
+    run_start(&maxed);
+    for (int i = 0; i < UPG_COUNT; ++i) {
+        maxed.level[i] = UPGRADES[i].max_level;
+    }
+    TrebuchetSpec spec = run_spec(&base, &maxed);
     const float masses[2] = {157.0f, 400.0f};
     for (int i = 0; i < 2; ++i) {
         float predicted = 0.0f;

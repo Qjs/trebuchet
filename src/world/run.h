@@ -14,10 +14,14 @@ typedef enum RewardId { TREB_REWARDS(TREB_ENUM_ID) REWARD_COUNT } RewardId;
 
 typedef struct UpgradeInfo {
     const char *name;
-    int cost;
-    int mass;
-    const char *benefit;
-    const char *drawback;
+    int max_level;
+    int base_cost;
+    float cost_growth;
+    int mass_per_level;
+    const char *total_fmt; /* printf format for total_per_level * level */
+    float total_per_level;
+    const char *per_level; /* benefit of one level */
+    const char *drawback;  /* cost of one level */
 } UpgradeInfo;
 
 typedef struct RewardInfo {
@@ -34,8 +38,8 @@ typedef struct Run {
     int island; /* 1-based */
     int scrap;
     int score;
-    uint32_t owned;      /* bit per UpgradeId, permanent for the run */
-    uint32_t this_visit; /* bought during the current workshop visit; refundable */
+    int level[UPG_COUNT];      /* levels owned per track */
+    int this_visit[UPG_COUNT]; /* of those, bought during the current workshop visit (refundable) */
 } Run;
 
 /* What happened on the island just won; filled by the app. */
@@ -55,21 +59,29 @@ typedef struct RewardLine {
     int score;
 } RewardLine;
 
-typedef enum RunBuyBlock { RUN_BUY_OK, RUN_BUY_OWNED, RUN_BUY_SCRAP, RUN_BUY_MASS } RunBuyBlock;
+typedef enum RunBuyBlock { RUN_BUY_OK, RUN_BUY_MAX, RUN_BUY_SCRAP, RUN_BUY_MASS } RunBuyBlock;
 
 void run_start(Run *r);
+/* Cost of buying level `level` (1-based) of a track. */
+int run_level_cost(UpgradeId id, int level);
+/* Cost of the next level, or 0 at max level. */
+int run_next_cost(const Run *r, UpgradeId id);
 int run_mass_used(const Run *r);
-bool run_owns(const Run *r, UpgradeId id);
+int run_mass_capacity(const Run *r);
+/* Radius around the rig in which the Lens shows caches on the minimap; 0 without it. */
+float run_lens_reveal(const Run *r);
 RunBuyBlock run_buy_block(const Run *r, UpgradeId id);
 bool run_can_buy(const Run *r, UpgradeId id);
+/* Buys one more level of a track. */
 bool run_buy(Run *r, UpgradeId id);
-/* Undoes a purchase made during this visit for its full cost. */
+/* Undoes the latest level bought during this visit, for its full cost. Refused if it would leave the
+ * build over the mass budget (removing a chassis level under a full load). */
 bool run_refund(Run *r, UpgradeId id);
 /* Entering the workshop: earlier purchases become permanent. */
 void run_begin_visit(Run *r);
 void run_next_island(Run *r);
-/* The base spec with every owned upgrade applied. */
-TrebuchetSpec run_spec(const TrebuchetSpec *base, uint32_t owned);
+/* The base spec with every upgrade level applied. */
+TrebuchetSpec run_spec(const TrebuchetSpec *base, const Run *r);
 /* Pays an island win into the run; fills out with the applicable lines and returns how many. */
 int run_award(Run *r, const IslandStats *st, RewardLine out[REWARD_COUNT]);
 

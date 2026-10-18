@@ -761,56 +761,94 @@ static ImVec4 col4(ImU32 c) {
     return ImGui::ColorConvertU32ToFloat4(c);
 }
 
+/* One upgrade track: level pips, total effect, per-level benefit/drawback, next cost, Buy +1 / Remove -1. */
 static void upgrade_card(const Run *r, int id, ImVec2 size, float s, HudActions *act) {
     const UpgradeInfo &u = UPGRADES[id];
-    const bool owned = run_owns(r, static_cast<UpgradeId>(id));
-    const bool removable = (r->this_visit >> id) & 1u;
-    ImGui::PushStyleColor(ImGuiCol_Border, col4(owned ? COL_GOLD : COL_CARD_EDGE));
+    const UpgradeId uid = static_cast<UpgradeId>(id);
+    const int level = r->level[id];
+    ImGui::PushStyleColor(ImGuiCol_Border, col4(level > 0 ? COL_GOLD : COL_CARD_EDGE));
     ImGui::PushID(id);
     ImGui::BeginChild("card", size, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+
     ImGui::PushFont(s_font_body, 17.0f * s);
     ImGui::TextUnformatted(u.name);
     ImGui::PopFont();
+    /* Level pips, right-aligned on the name row. */
+    {
+        const float pr = 4.0f * s;
+        const float step = 2.0f * pr + 4.0f * s;
+        const ImVec2 row = ImGui::GetItemRectMin();
+        const float h = ImGui::GetItemRectSize().y;
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        for (int k = 0; k < u.max_level; ++k) {
+            const ImVec2 c(right - pr - static_cast<float>(u.max_level - 1 - k) * step, row.y + h * 0.5f);
+            if (k < level) {
+                dl->AddCircleFilled(c, pr, k >= level - r->this_visit[id] ? COL_GOLD : COL_BRASS);
+            } else {
+                dl->AddCircleFilled(c, pr, COL_SOCKET);
+            }
+            dl->AddCircle(c, pr, COL_SOCKET_RIM, 0, 1.0f * s);
+        }
+    }
+
+    ImGui::PushFont(s_font_body, 15.0f * s);
+    if (level > 0) {
+        char total[48];
+        snprintf(total, sizeof total, u.total_fmt, static_cast<double>(u.total_per_level * static_cast<float>(level)));
+        ImGui::Text("Lv %d/%d   %s", level, u.max_level, total);
+    } else {
+        ImGui::TextColored(col4(COL_DIM), "Lv 0/%d   not fitted", u.max_level);
+    }
+    ImGui::PopFont();
     ImGui::PushFont(s_font_body, 14.0f * s);
-    ImGui::TextColored(col4(IM_COL32(120, 210, 120, 255)), "+ %s", u.benefit);
+    ImGui::TextColored(col4(IM_COL32(120, 210, 120, 255)), "+ %s", u.per_level);
     ImGui::TextColored(col4(IM_COL32(230, 110, 100, 255)), "- %s", u.drawback);
     ImGui::PopFont();
     ImGui::PushFont(s_font_mono, 14.0f * s);
-    ImGui::TextColored(col4(COL_DIM), "Mass %d", u.mass);
+    ImGui::TextColored(col4(COL_DIM), "Mass +%d", u.mass_per_level);
     ImGui::SameLine();
     char price[24];
-    snprintf(price, sizeof price, "%d Scrap", u.cost);
+    const int cost = run_next_cost(r, uid);
+    if (cost > 0) {
+        snprintf(price, sizeof price, "%d Scrap", cost);
+    } else {
+        snprintf(price, sizeof price, "MAX");
+    }
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(price).x);
     ImGui::TextColored(col4(COL_GOLD), "%s", price);
     ImGui::PopFont();
 
-    /* Button pinned to the card's bottom edge. */
+    /* Buttons pinned to the card's bottom edge; Remove appears beside Buy for levels bought this visit. */
     const float bh = ImGui::GetFrameHeight();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetContentRegionAvail().y - bh);
-    const ImVec2 bsize(-FLT_MIN, 0.0f);
+    const bool removable = r->this_visit[id] > 0;
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const ImVec2 bsize(removable ? (avail - gap) * 0.5f : avail, 0.0f);
+    const RunBuyBlock why = run_buy_block(r, uid);
     char label[32];
-    if (removable) {
-        snprintf(label, sizeof label, "Remove (+%d)", u.cost);
-        if (ImGui::Button(label, bsize)) {
-            act->refund = id;
+    if (why == RUN_BUY_OK) {
+        if (ImGui::Button("Buy +1", bsize)) {
+            act->buy = id;
         }
     } else {
-        const RunBuyBlock why = run_buy_block(r, static_cast<UpgradeId>(id));
-        if (why == RUN_BUY_OK) {
-            if (ImGui::Button("Buy", bsize)) {
-                act->buy = id;
-            }
+        if (why == RUN_BUY_MAX) {
+            snprintf(label, sizeof label, "Max level");
+        } else if (why == RUN_BUY_SCRAP) {
+            snprintf(label, sizeof label, "Need %d", cost);
         } else {
-            if (why == RUN_BUY_OWNED) {
-                snprintf(label, sizeof label, "Owned");
-            } else if (why == RUN_BUY_SCRAP) {
-                snprintf(label, sizeof label, "Need %d Scrap", u.cost);
-            } else {
-                snprintf(label, sizeof label, "Too heavy");
-            }
-            ImGui::BeginDisabled();
-            ImGui::Button(label, bsize);
-            ImGui::EndDisabled();
+            snprintf(label, sizeof label, "Too heavy");
+        }
+        ImGui::BeginDisabled();
+        ImGui::Button(label, bsize);
+        ImGui::EndDisabled();
+    }
+    if (removable) {
+        ImGui::SameLine();
+        snprintf(label, sizeof label, "Remove -1");
+        if (ImGui::Button(label, bsize)) {
+            act->refund = id;
         }
     }
     ImGui::EndChild();
@@ -870,25 +908,26 @@ static void workshop_window(const HudModel *m, HudActions *act) {
         /* Equipment mass meter: one segment per unit of chassis capacity. */
         ImGui::SameLine(0.0f, 28.0f * s);
         const int used = run_mass_used(r);
-        ImGui::TextColored(col4(COL_DIM), "Equipment %d / %d", used, RUN_CHASSIS_CAPACITY);
+        const int cap = run_mass_capacity(r);
+        ImGui::TextColored(col4(COL_DIM), "Equipment %d / %d", used, cap);
         ImGui::SameLine();
         const ImVec2 p = ImGui::GetCursorScreenPos() + ImVec2(0.0f, 4.0f * s);
-        const float seg_w = 14.0f * s;
+        const float seg_w = (cap > 10 ? 9.0f : 14.0f) * s;
         const float seg_h = ImGui::GetTextLineHeight() - 6.0f * s;
         ImDrawList *dl = ImGui::GetWindowDrawList();
-        for (int i = 0; i < RUN_CHASSIS_CAPACITY; ++i) {
+        for (int i = 0; i < cap; ++i) {
             const ImVec2 a(p.x + static_cast<float>(i) * (seg_w + 3.0f * s), p.y);
             dl->AddRectFilled(a, a + ImVec2(seg_w, seg_h), i < used ? COL_BRASS : COL_SOCKET, 2.0f * s);
             dl->AddRect(a, a + ImVec2(seg_w, seg_h), COL_SOCKET_RIM, 2.0f * s);
         }
-        ImGui::Dummy(ImVec2(static_cast<float>(RUN_CHASSIS_CAPACITY) * (seg_w + 3.0f * s), seg_h));
+        ImGui::Dummy(ImVec2(static_cast<float>(cap) * (seg_w + 3.0f * s), seg_h));
         ImGui::PopFont();
         ImGui::Spacing();
 
         const ImGuiStyle &st = ImGui::GetStyle();
         const float card_w = (ImGui::GetContentRegionAvail().x - st.ItemSpacing.x * static_cast<float>(cols - 1)) /
                              static_cast<float>(cols);
-        const ImVec2 card_size(card_w, 150.0f * s);
+        const ImVec2 card_size(card_w, 168.0f * s);
         for (int i = 0; i < UPG_COUNT; ++i) {
             if (i % cols != 0) {
                 ImGui::SameLine();
@@ -898,7 +937,7 @@ static void workshop_window(const HudModel *m, HudActions *act) {
 
         ImGui::Spacing();
         ImGui::PushFont(s_font_body, 14.0f * s);
-        ImGui::TextColored(col4(COL_DIM), "Purchases this visit can be removed. Unspent Scrap carries over.");
+        ImGui::TextColored(col4(COL_DIM), "Levels bought this visit can be removed. Unspent Scrap carries over.");
         ImGui::PopFont();
         ImGui::PushFont(s_font_body, 17.0f * s);
         char sail[48];

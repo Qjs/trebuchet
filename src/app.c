@@ -156,7 +156,7 @@ static bool app_new_match(App *a, uint32_t seed) {
             continue;
         }
         castle_build(&a->castle, &a->physics, seed, a->placement.castle_base);
-        TrebuchetSpec spec = run_spec(&a->debug.spec, a->run.owned);
+        TrebuchetSpec spec = run_spec(&a->debug.spec, &a->run);
         trebuchet_build(&a->treb, &a->physics, &spec, a->placement.treb_pos, a->placement.treb_yaw,
                         a->island.sea_level - 1.0f);
         cargo_init(&a->cargo, spec.cargo_capacity);
@@ -537,8 +537,8 @@ static HudModel hud_model(const App *a, const float *view_proj) {
         .rewards = a->rewards,
         .reward_count = a->reward_count,
         .nearest_cache = a->nearest_cache,
-        .show_caches = run_owns(&a->run, UPG_LENS),
-        .cache_reveal_radius = RUN_LENS_REVEAL_RADIUS,
+        .show_caches = a->run.level[UPG_LENS] > 0,
+        .cache_reveal_radius = run_lens_reveal(&a->run),
     };
 }
 

@@ -260,3 +260,44 @@ The app gains a screen mode above the match: `SCREEN_ISLAND` or
 - Upgrade tiers or stacking.
 - Difficulty scaling across islands.
 - A road network for routing caches.
+
+## Amendment (2026-10-18): levelled upgrade tracks
+
+Approved after the first version. The single purchases became tracks that you
+buy **one level at a time**, with rising prices. The `TREB_UPGRADES` row is now:
+
+`X(id, name, max_level, base_cost, cost_growth, mass_per_level, total_fmt, total_per_level, per_level, drawback)`
+
+Level k costs `base_cost × cost_growth^(k−1)`, rounded to the nearest 5. The
+`*_PER_LEVEL` values in `TREB_RUN_TUNING` are multiplied by the level.
+
+| Track | Max | Level costs | Mass/lvl | Each level | Drawback each level |
+|---|---|---|---|---|---|
+| Counterweight | 6 | 90, 135, 205, 305, 455, 685 | 1 | Motor torque +10% | Counterweight +0.05 m half |
+| Long Arm | 5 | 100, 160, 255, 410, 655 | 1 | Arm +0.5 m | More inertia, taller rig |
+| Gearing | 5 | 70, 105, 160, 235, 355 | 0 | Top speed +10% | Drive torque −8% |
+| Wide Wheels | 4 | 60, 90, 135, 205 | 1 | Track +0.15 m, grip +0.1 | Steering −2° |
+| Ammo Slot | 6 | 50, 70, 100, 135, 190, 270 | 1 | +1 stone slot | Chassis +100 kg |
+| Surveyor's Lens | 3 | 60, 95, 155 | 0 | Pickup +20%, cache reveal +40 m | None |
+| Reinforced Chassis | 4 | 120, 190, 305, 490 | 0 | Mass budget +3 | Chassis +150 kg |
+
+`Run` stores `level[UPG_COUNT]` and `this_visit[UPG_COUNT]`:
+
+- `run_buy` buys the next level.
+- `run_refund` undoes the latest level bought in this visit. It's refused if
+  the build would then exceed the mass budget, for example when removing a
+  chassis level while fully loaded.
+- `run_spec(base, run)` scales each effect by its level.
+- `run_mass_capacity`, `run_next_cost`, `run_level_cost` and
+  `run_lens_reveal` support the workshop.
+
+Each workshop card shows:
+
+- level pips, with levels bought this visit in bright gold;
+- the level and total effect;
+- the per-level benefit and drawback;
+- the next level's cost;
+- **Buy +1**, plus **Remove −1** for levels bought this visit.
+
+Disabled buttons give the reason: "Max level", "Need N" or "Too heavy". The
+shot-preview test runs with every track at its maximum level.
