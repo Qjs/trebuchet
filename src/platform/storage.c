@@ -6,7 +6,7 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 
-EM_JS_DEPS(treb_storage, "$UTF8ToString,$stringToUTF8");
+EM_JS_DEPS(treb_storage, "$UTF8ToString,$stringToUTF8")
 
 EM_JS(int, web_storage_load, (char *buf, int cap), {
     var v = null;
@@ -19,14 +19,14 @@ EM_JS(int, web_storage_load, (char *buf, int cap), {
     }
     stringToUTF8(v, buf, cap);
     return 1;
-});
+})
 
 EM_JS(void, web_storage_save, (const char *text), {
     try {
         window.localStorage.setItem("trebuchet.cfg", UTF8ToString(text));
     } catch (e) {
     }
-});
+})
 
 bool storage_load(char *buf, size_t cap) {
     return cap > 0 && web_storage_load(buf, (int)cap) != 0;
