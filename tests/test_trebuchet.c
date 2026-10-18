@@ -1,3 +1,4 @@
+#include "world/run.h"
 #include "world/shot_log.h"
 #include "world/trebuchet.h"
 #include "unity.h"
@@ -418,4 +419,133 @@ void test_trebuchet_shot_log_marks_ground_impact(void) {
         TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, s_shot.samples[i].pos.y);
     }
     physics_shutdown(&p);
+}
+
+static void treb_setup_spec(Physics *p, Trebuchet *t, const TrebuchetSpec *spec) {
+    physics_init(p);
+    TEST_ASSERT_TRUE(physics_create_flat_ground(p, 600.0f));
+    trebuchet_build(t, p, spec, (b3Vec3){0.0f, 1.3f, 0.0f}, 0.0f, -20.0f);
+}
+
+void test_trebuchet_spec_wheel_track(void) {
+    Physics p;
+    Trebuchet t;
+    TrebuchetSpec spec = trebuchet_default_spec();
+    spec.wheel_x = 2.3f;
+    treb_setup_spec(&p, &t, &spec);
+    b3Vec3 local = b3InvTransformPoint(b3Body_GetTransform(t.chassis), b3Body_GetPosition(t.wheels[0]));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.3f, local.x);
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_spec_counterweight_mass(void) {
+    Physics p;
+    Trebuchet t;
+    TrebuchetSpec spec = trebuchet_default_spec();
+    treb_setup_spec(&p, &t, &spec);
+    float base = b3Body_GetMass(t.arm);
+    physics_shutdown(&p);
+    spec.counterweight_half = 0.7f;
+    treb_setup_spec(&p, &t, &spec);
+    /* Arm density is 100 kg/m^3: the cube grows from 1.0 m to 1.4 m on a side. */
+    TEST_ASSERT_FLOAT_WITHIN(2.0f, base + 100.0f * (1.4f * 1.4f * 1.4f - 1.0f), b3Body_GetMass(t.arm));
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_spec_extra_chassis_mass(void) {
+    Physics p;
+    Trebuchet t;
+    TrebuchetSpec spec = trebuchet_default_spec();
+    treb_setup_spec(&p, &t, &spec);
+    float base = b3Body_GetMass(t.chassis);
+    int parts = t.part_count;
+    physics_shutdown(&p);
+    spec.extra_chassis_mass = 300.0f;
+    treb_setup_spec(&p, &t, &spec);
+    TEST_ASSERT_FLOAT_WITHIN(1.0f, base + 300.0f, b3Body_GetMass(t.chassis));
+    TEST_ASSERT_EQUAL_INT(parts + 1, t.part_count); /* the rack is drawn */
+    physics_shutdown(&p);
+}
+
+static float drive_distance(const TrebuchetSpec *spec, float seconds) {
+    Physics p;
+    Trebuchet t;
+    treb_setup_spec(&p, &t, spec);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    float z0 = b3Body_GetPosition(t.chassis).z;
+    TrebuchetInput go = {.throttle = 1.0f};
+    treb_sim(&p, &t, &go, seconds);
+    float d = b3Body_GetPosition(t.chassis).z - z0;
+    physics_shutdown(&p);
+    return d;
+}
+
+void test_trebuchet_spec_gearing_faster(void) {
+    TrebuchetSpec spec = trebuchet_default_spec();
+    float base = drive_distance(&spec, 6.0f);
+    spec.max_wheel_speed *= 1.3f;
+    spec.drive_torque *= 0.75f;
+    TEST_ASSERT_GREATER_THAN_FLOAT(base * 1.1f, drive_distance(&spec, 6.0f));
+}
+
+void test_trebuchet_reset_pose_restores_rig(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 600.0f);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    /* Drop the whole rig somewhere else and tumble it onto its side. */
+    trebuchet_reset_pose(&t, (b3Vec3){30.0f, 4.0f, 10.0f}, 1.0f);
+    b3Body_SetAngularVelocity(t.chassis, (b3Vec3){0.0f, 0.0f, 4.0f});
+    treb_sim(&p, &t, &idle, 2.0f);
+    TEST_ASSERT_GREATER_THAN_FLOAT(10.0f, hypotf(b3Body_GetPosition(t.chassis).x, b3Body_GetPosition(t.chassis).z));
+    trebuchet_reset_pose(&t, (b3Vec3){0.0f, 1.3f, 0.0f}, 0.0f);
+    treb_sim(&p, &t, &idle, 1.0f);
+    b3Vec3 pos = b3Body_GetPosition(t.chassis);
+    b3Vec3 up = b3RotateVector(b3Body_GetRotation(t.chassis), b3Vec3_axisY);
+    TEST_ASSERT_LESS_THAN_FLOAT(0.3f, hypotf(pos.x, pos.z));
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.99f, up.y);
+    TEST_ASSERT_EQUAL_INT(ARM_COCKED, t.arm_state);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, TREB_ARM_REST, trebuchet_arm_angle(&t));
+    physics_shutdown(&p);
+}
+
+/* Release speed with every upgrade at max level: the preview must stay within 10% of the measured throw. */
+static float measured_release_speed(const TrebuchetSpec *spec, float mass, float *predicted) {
+    Physics p;
+    Trebuchet t;
+    treb_setup_spec(&p, &t, spec);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, mass));
+    treb_sim(&p, &t, &brace, 0.5f);
+    *predicted = b3Length(trebuchet_predict_release_velocity(&t, 1.0f));
+    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
+    float v = 0.0f;
+    for (int i = 0; i < 300 && v == 0.0f; ++i) {
+        treb_step(&p, &t, &brace);
+        if (t.just_released) {
+            v = b3Length(t.release_velocity);
+        }
+    }
+    physics_shutdown(&p);
+    return v;
+}
+
+void test_trebuchet_preview_with_all_upgrades(void) {
+    TrebuchetSpec base = trebuchet_default_spec();
+    Run maxed;
+    run_start(&maxed);
+    for (int i = 0; i < UPG_COUNT; ++i) {
+        maxed.level[i] = UPGRADES[i].max_level;
+    }
+    TrebuchetSpec spec = run_spec(&base, &maxed);
+    const float masses[2] = {157.0f, 400.0f};
+    for (int i = 0; i < 2; ++i) {
+        float predicted = 0.0f;
+        float v = measured_release_speed(&spec, masses[i], &predicted);
+        TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, v);
+        TEST_ASSERT_FLOAT_WITHIN(0.10f * v, v, predicted);
+    }
 }

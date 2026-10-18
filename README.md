@@ -39,10 +39,26 @@ cmake --build build-web -j
 | X | brace (legs down) -> aim | unbrace (legs up) -> drive |
 | Space (or LMB) hold/release | - | charge / fire |
 | RMB drag, wheel | orbit, zoom | orbit, zoom |
-| E | pick up nearby stone | pick up nearby stone |
+| E | pick up nearby stone / open cache | pick up nearby stone / open cache |
 | Q | - | next stone in cargo |
-| R | restart island (next island when won) | restart island |
+| R | rescue: rig back upright at spawn | rescue |
 | F1 | debug panel | |
+
+After a win, R opens the workshop; after a defeat, R starts a new run.
+In the workshop, click to buy or remove upgrades and press Enter (or Sail) to
+go to the next island.
+
+## Runs and the workshop
+
+Each run is a chain of islands. Clearing an island pays Scrap (to spend) and
+score (to brag about); losing one ends the run. Hidden caches off the direct
+route pay extra. In the workshop, Scrap buys upgrade levels one at a time,
+each dearer than the last: counterweight, arm, gearing, wheels, ammo slots,
+lens and a reinforced chassis. They change the rig's real physics and are
+limited by an equipment mass budget (8 units, raised by the chassis track).
+
+All prices, rewards and upgrade effects are X-macro tables in
+`src/world/run_tuning.h`: edit and rebuild to retune.
 
 ## Dev
 

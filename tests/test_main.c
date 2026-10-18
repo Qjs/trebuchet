@@ -31,6 +31,12 @@ void test_trebuchet_legs_deploy_and_stow(void);
 void test_trebuchet_fire_waits_for_planted_legs(void);
 void test_trebuchet_throttle_ignored_until_legs_stowed(void);
 void test_trebuchet_shot_log_marks_ground_impact(void);
+void test_trebuchet_spec_wheel_track(void);
+void test_trebuchet_spec_counterweight_mass(void);
+void test_trebuchet_spec_extra_chassis_mass(void);
+void test_trebuchet_spec_gearing_faster(void);
+void test_trebuchet_reset_pose_restores_rig(void);
+void test_trebuchet_preview_with_all_upgrades(void);
 void test_castle_stands_on_its_own(void);
 void test_castle_tilted_block_reports_toppled(void);
 void test_castle_dropped_block_reports_toppled(void);
@@ -55,6 +61,7 @@ void test_match_out_of_ammo_after_grace(void);
 void test_match_topple_during_grace_wins(void);
 void test_match_sunk_loses_from_driving(void);
 void test_match_won_is_terminal(void);
+void test_match_rescue_returns_to_driving(void);
 void test_match_next_seed(void);
 void test_trebuchet_resting_on_seabed_is_sunk(void);
 void test_trebuchet_on_dry_ground_is_not_sunk(void);
@@ -79,11 +86,24 @@ void test_cargo_respects_capacity(void);
 void test_cargo_capacity_is_clamped(void);
 void test_cargo_cycle_wraps(void);
 void test_cargo_take_selected_removes_and_clamps(void);
+/* test_run.c */
+void test_run_start_resets(void);
+void test_run_level_costs_escalate(void);
+void test_run_buy_levels_until_max(void);
+void test_run_buy_needs_scrap(void);
+void test_run_mass_budget_and_chassis(void);
+void test_run_refund_only_this_visit(void);
+void test_run_award_minimal_win(void);
+void test_run_award_all_bonuses(void);
+void test_run_spec_identity_and_levels(void);
 /* test_scatter.c */
 void test_scatter_is_deterministic(void);
 void test_scatter_stones_respect_rules(void);
 void test_scatter_nearest_stone_and_remove(void);
 void test_scatter_tree_trunk_blocks_trebuchet(void);
+void test_scatter_caches_respect_rules(void);
+void test_scatter_caches_leave_stones_unchanged(void);
+void test_scatter_nearest_cache_and_remove(void);
 /* @@DECLS@@ */
 
 int main(void) {
@@ -113,6 +133,12 @@ int main(void) {
     RUN_TEST(test_trebuchet_fire_waits_for_planted_legs);
     RUN_TEST(test_trebuchet_throttle_ignored_until_legs_stowed);
     RUN_TEST(test_trebuchet_shot_log_marks_ground_impact);
+    RUN_TEST(test_trebuchet_spec_wheel_track);
+    RUN_TEST(test_trebuchet_spec_counterweight_mass);
+    RUN_TEST(test_trebuchet_spec_extra_chassis_mass);
+    RUN_TEST(test_trebuchet_spec_gearing_faster);
+    RUN_TEST(test_trebuchet_reset_pose_restores_rig);
+    RUN_TEST(test_trebuchet_preview_with_all_upgrades);
     RUN_TEST(test_castle_stands_on_its_own);
     RUN_TEST(test_castle_tilted_block_reports_toppled);
     RUN_TEST(test_castle_dropped_block_reports_toppled);
@@ -136,6 +162,7 @@ int main(void) {
     RUN_TEST(test_match_topple_during_grace_wins);
     RUN_TEST(test_match_sunk_loses_from_driving);
     RUN_TEST(test_match_won_is_terminal);
+    RUN_TEST(test_match_rescue_returns_to_driving);
     RUN_TEST(test_match_next_seed);
     RUN_TEST(test_trebuchet_resting_on_seabed_is_sunk);
     RUN_TEST(test_trebuchet_on_dry_ground_is_not_sunk);
@@ -159,10 +186,22 @@ int main(void) {
     RUN_TEST(test_cargo_capacity_is_clamped);
     RUN_TEST(test_cargo_cycle_wraps);
     RUN_TEST(test_cargo_take_selected_removes_and_clamps);
+    RUN_TEST(test_run_start_resets);
+    RUN_TEST(test_run_level_costs_escalate);
+    RUN_TEST(test_run_buy_levels_until_max);
+    RUN_TEST(test_run_buy_needs_scrap);
+    RUN_TEST(test_run_mass_budget_and_chassis);
+    RUN_TEST(test_run_refund_only_this_visit);
+    RUN_TEST(test_run_award_minimal_win);
+    RUN_TEST(test_run_award_all_bonuses);
+    RUN_TEST(test_run_spec_identity_and_levels);
     RUN_TEST(test_scatter_is_deterministic);
     RUN_TEST(test_scatter_stones_respect_rules);
     RUN_TEST(test_scatter_nearest_stone_and_remove);
     RUN_TEST(test_scatter_tree_trunk_blocks_trebuchet);
+    RUN_TEST(test_scatter_caches_respect_rules);
+    RUN_TEST(test_scatter_caches_leave_stones_unchanged);
+    RUN_TEST(test_scatter_nearest_cache_and_remove);
     /* @@RUNS@@ */
     return UNITY_END();
 }

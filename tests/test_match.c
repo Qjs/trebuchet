@@ -236,3 +236,17 @@ void test_match_brace_ignored_while_flight(void) {
     match_update(&m, &in, 0.016f);
     TEST_ASSERT_EQUAL_INT(MATCH_FLIGHT, m.state);
 }
+
+void test_match_rescue_returns_to_driving(void) {
+    Match m;
+    match_start(&m, 1u);
+    m.state = MATCH_AIMING;
+    match_rescue(&m);
+    TEST_ASSERT_EQUAL_INT(MATCH_DRIVING, m.state);
+    m.state = MATCH_FLIGHT;
+    match_rescue(&m);
+    TEST_ASSERT_EQUAL_INT(MATCH_FLIGHT, m.state);
+    m.state = MATCH_WON;
+    match_rescue(&m);
+    TEST_ASSERT_EQUAL_INT(MATCH_WON, m.state);
+}

@@ -15,6 +15,7 @@
 #include "world/island.h"
 #include "world/match.h"
 #include "world/placement.h"
+#include "world/run.h"
 #include "world/scatter.h"
 #include "world/shot_log.h"
 #include "world/trebuchet.h"
@@ -46,6 +47,8 @@ static const float COLOR_RING[4] = {1.0f, 0.9f, 0.5f, 0.8f};
 static const float COLOR_TRACE[4] = {1.0f, 0.85f, 0.2f, 1.0f};
 static const float COLOR_GHOST[4] = {0.92f, 0.95f, 1.0f, 0.6f};
 static const float COLOR_IMPACT[4] = {1.0f, 0.45f, 0.3f, 0.9f};
+static const float COLOR_CRATE[4] = {0.72f, 0.52f, 0.26f, 1.0f};
+static const float CRATE_HALF = 0.3f;
 
 struct App {
     SDL_Window *window;
@@ -70,9 +73,16 @@ struct App {
     Trebuchet treb;
     Cargo cargo;
     Scatter scatter;
-    int nearest_stone; /* index of the nearest stone in pickup range, or -1 */
+    int nearest_stone; /* stone E would pick up (in range, closer than any cache), or -1 */
+    int nearest_cache; /* cache E would open (in range, closer than any stone), or -1 */
     Match match;
     ShotLog shot;
+    Run run;
+    IslandStats stats;  /* this island so far */
+    bool island_paid;   /* run_award done for this island's win */
+    RewardLine rewards[REWARD_COUNT];
+    int reward_count;
+    bool workshop;      /* between islands: no simulation, the workshop window is up */
     bool world_live;
     uint32_t last_seed; /* last seed app_new_match tried; R retries last_seed + 1 after a failure */
     float accumulator;
@@ -146,10 +156,15 @@ static bool app_new_match(App *a, uint32_t seed) {
             continue;
         }
         castle_build(&a->castle, &a->physics, seed, a->placement.castle_base);
-        trebuchet_build(&a->treb, &a->physics, &a->debug.spec, a->placement.treb_pos, a->placement.treb_yaw,
+        TrebuchetSpec spec = run_spec(&a->debug.spec, &a->run);
+        trebuchet_build(&a->treb, &a->physics, &spec, a->placement.treb_pos, a->placement.treb_yaw,
                         a->island.sea_level - 1.0f);
-        cargo_init(&a->cargo, a->debug.spec.cargo_capacity);
+        cargo_init(&a->cargo, spec.cargo_capacity);
         a->nearest_stone = -1;
+        a->nearest_cache = -1;
+        a->stats = (IslandStats){0};
+        a->island_paid = false;
+        a->reward_count = 0;
         match_start(&a->match, seed);
         a->terrain = upload_and_free(v, n);
         int sn = 0;
@@ -198,21 +213,84 @@ static void sync_loaded_stone(App *a) {
     }
 }
 
+/* Mid-island R: the rig goes back upright to the island's spawn; cargo, island and timer are kept. */
+static void rescue_rig(App *a) {
+    if (a->treb.stone_loaded) {
+        trebuchet_unload_stone(&a->treb); /* the stone stays in the cargo */
+    }
+    trebuchet_reset_pose(&a->treb, a->placement.treb_pos, a->placement.treb_yaw);
+    match_rescue(&a->match);
+    a->charging = false;
+    a->power = 0.0f;
+    a->camera.snapped = false;
+}
+
+/* E targets whichever of the nearest stone and nearest cache in range is closer. */
+static void find_pickup_targets(App *a, b3Vec3 chassis) {
+    float r = a->treb.spec.pickup_radius;
+    a->nearest_stone = scatter_nearest_stone(&a->scatter, chassis, r);
+    a->nearest_cache = scatter_nearest_cache(&a->scatter, chassis, r);
+    if (a->nearest_stone >= 0 && a->nearest_cache >= 0) {
+        b3Vec3 sp = a->scatter.stones[a->nearest_stone].pos;
+        b3Vec3 cp = a->scatter.caches[a->nearest_cache].pos;
+        float ds = hypotf(sp.x - chassis.x, sp.z - chassis.z);
+        float dc = hypotf(cp.x - chassis.x, cp.z - chassis.z);
+        if (dc < ds) {
+            a->nearest_stone = -1;
+        } else {
+            a->nearest_cache = -1;
+        }
+    }
+}
+
+/* First frame of a win: pay the island into the run. */
+static void pay_island(App *a) {
+    IslandStats *st = &a->stats;
+    st->toppled_by_first = st->shots_fired == 1;
+    b3Vec3 from = a->shot.launch.pos;
+    b3Vec3 to = a->placement.castle_base;
+    st->topple_shot_range = st->shots_fired > 0 ? hypotf(to.x - from.x, to.z - from.z) : 0.0f;
+    st->stones_in_cargo = a->cargo.count;
+    a->reward_count = run_award(&a->run, st, a->rewards);
+    a->island_paid = true;
+}
+
 static void update_world(App *a, float dt) {
     const InputState *in = &a->input;
     MatchState s = a->match.state;
     if (in->r_pressed && match_can_restart(&a->match)) {
-        app_new_match(a, match_next_seed(&a->match));
+        if (s == MATCH_WON) {
+            run_begin_visit(&a->run);
+            a->workshop = true;
+        } else if (s == MATCH_LOST) {
+            run_start(&a->run); /* defeat ends the run */
+            app_new_match(a, a->match.seed + 1u);
+        } else {
+            rescue_rig(a);
+        }
         return;
     }
 
     MatchInput mi = {0};
     bool steerable = s == MATCH_DRIVING || s == MATCH_AIMING;
     b3Vec3 chassis = b3Body_GetPosition(a->treb.chassis);
-    a->nearest_stone = steerable ? scatter_nearest_stone(&a->scatter, chassis, a->treb.spec.pickup_radius) : -1;
-    if (in->e_pressed && a->nearest_stone >= 0 && cargo_add(&a->cargo, a->scatter.stones[a->nearest_stone].mass)) {
+    if (steerable) {
+        find_pickup_targets(a, chassis);
+    } else {
+        a->nearest_stone = -1;
+        a->nearest_cache = -1;
+    }
+    if (in->e_pressed && a->nearest_cache >= 0) {
+        scatter_remove_cache(&a->scatter, a->nearest_cache);
+        ++a->stats.caches_found;
+        find_pickup_targets(a, chassis);
+    } else if (in->e_pressed && a->nearest_stone >= 0 &&
+               cargo_add(&a->cargo, a->scatter.stones[a->nearest_stone].mass)) {
         scatter_remove_stone(&a->scatter, a->nearest_stone);
-        a->nearest_stone = scatter_nearest_stone(&a->scatter, chassis, a->treb.spec.pickup_radius);
+        find_pickup_targets(a, chassis);
+    }
+    if (s != MATCH_WON && s != MATCH_LOST) {
+        a->stats.seconds += dt;
     }
 
     mi.brace_toggled = steerable && in->x_pressed;
@@ -249,6 +327,7 @@ static void update_world(App *a, float dt) {
                     .power = fmaxf(a->power, 0.2f), /* trebuchet_fire's floor */
                     .mass = a->treb.stone_mass,
                     .yaw = trebuchet_yaw(&a->treb),
+                    .pos = trebuchet_predict_release_point(&a->treb),
                 };
             }
             a->charging = false;
@@ -265,6 +344,7 @@ static void update_world(App *a, float dt) {
         record_shot(a);
         if (a->treb.just_released) {
             cargo_take_selected(&a->cargo);
+            ++a->stats.shots_fired;
         }
         mi.stone_released |= a->treb.just_released;
         mi.castle_toppled |= castle_is_toppled(&a->castle);
@@ -280,6 +360,9 @@ static void update_world(App *a, float dt) {
     mi.stones_remaining = a->scatter.stone_count;
     mi.trebuchet_sunk = trebuchet_is_sunk(&a->treb);
     match_update(&a->match, &mi, dt);
+    if (a->match.state == MATCH_WON && !a->island_paid) {
+        pay_island(a);
+    }
 
     sync_loaded_stone(a);
 }
@@ -320,6 +403,13 @@ static void draw_world(App *a) {
         renderer_draw(&a->renderer, &a->sphere, sm, tint);
     }
 
+    for (int i = 0; i < a->scatter.cache_count; ++i) {
+        const ScatterCache *c = &a->scatter.caches[i];
+        float cm[16];
+        mat4_from_transform(cm, (b3Vec3){c->pos.x, c->pos.y + CRATE_HALF, c->pos.z}, b3Quat_identity,
+                            (b3Vec3){CRATE_HALF, CRATE_HALF, CRATE_HALF});
+        renderer_draw(&a->renderer, &a->cube, cm, show_range && i == a->nearest_cache ? COLOR_STONE_NEAREST : COLOR_CRATE);
+    }
     for (int i = 0; i < a->castle.block_count; ++i) {
         const CastleBlock *b = &a->castle.blocks[i];
         draw_part(a, &a->cube, b3Body_GetTransform(b->body), b->local, b->half, COLOR_STONE);
@@ -442,12 +532,19 @@ static HudModel hud_model(const App *a, const float *view_proj) {
         .selected_mass = a->treb.stone_loaded ? a->treb.stone_mass : 0.0f,
         .predicted_speed =
             a->treb.stone_loaded ? b3Length(trebuchet_predict_release_velocity(&a->treb, 1.0f)) : 0.0f,
+        .run = &a->run,
+        .workshop = a->workshop,
+        .rewards = a->rewards,
+        .reward_count = a->reward_count,
+        .nearest_cache = a->nearest_cache,
+        .show_caches = a->run.level[UPG_LENS] > 0,
+        .cache_reveal_radius = run_lens_reveal(&a->run),
     };
 }
 
 /* Draws the HUD, then captures (TREB_CAPTURE) or swaps. Returns false when the app should quit. */
-static bool finish_frame(App *a, const HudModel *hm, int w, int h) {
-    hud_frame(hm, &a->debug);
+static bool finish_frame(App *a, const HudModel *hm, int w, int h, HudActions *act) {
+    hud_frame(hm, &a->debug, act);
     ++a->frame_count;
     if (a->capture_path && a->frame_count == CAPTURE_FRAME) {
         if (capture_write_ppm(a->capture_path, w, h)) {
@@ -477,7 +574,23 @@ static bool render_error_frame(App *a) {
     mat4_identity(vp);
     renderer_begin(&a->renderer, w, h, vp);
     HudModel hm = {.world_error = true};
-    return finish_frame(a, &hm, w, h);
+    HudActions act = {.buy = -1, .refund = -1};
+    return finish_frame(a, &hm, w, h, &act);
+}
+
+/* Workshop clicks (and Enter to sail). Sailing builds the next island with the new build. */
+static void apply_workshop(App *a, const HudActions *act) {
+    if (act->buy >= 0) {
+        run_buy(&a->run, (UpgradeId)act->buy);
+    }
+    if (act->refund >= 0) {
+        run_refund(&a->run, (UpgradeId)act->refund);
+    }
+    if (act->sail || a->input.enter_pressed) {
+        run_next_island(&a->run);
+        a->workshop = false;
+        app_new_match(a, a->match.seed + 1u);
+    }
 }
 
 /* Returns false when the app should quit (after a TREB_CAPTURE capture). */
@@ -503,7 +616,12 @@ static bool render_frame(App *a, float dt) {
     draw_water(a);
 
     HudModel hm = hud_model(a, vp);
-    return finish_frame(a, &hm, w, h);
+    HudActions act = {.buy = -1, .refund = -1};
+    bool keep_going = finish_frame(a, &hm, w, h, &act);
+    if (a->workshop) {
+        apply_workshop(a, &act);
+    }
+    return keep_going;
 }
 
 App *app_create(uint32_t seed) {
@@ -567,6 +685,7 @@ App *app_create(uint32_t seed) {
     a->water = upload_and_free(v, n);
 
     camera_init(&a->camera);
+    run_start(&a->run);
     a->debug = (HudDebug){.show = false, .time_scale = 1.0f, .seed_input = (int)seed,
                           .regenerate = false, .spec = trebuchet_default_spec()};
     if (!app_new_match(a, seed)) {
@@ -628,7 +747,7 @@ bool app_frame(App *a) {
     }
     if (!a->world_live && a->input.r_pressed) {
         app_new_match(a, a->last_seed + 1u);
-    } else if (a->world_live) {
+    } else if (a->world_live && !a->workshop) {
         update_world(a, dt * a->debug.time_scale); /* an R restart inside may fail and free the world */
     }
     return a->world_live ? render_frame(a, dt) : render_error_frame(a);
