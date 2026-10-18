@@ -84,6 +84,7 @@ struct App {
     RewardLine rewards[REWARD_COUNT];
     int reward_count;
     bool workshop;      /* between islands: no simulation, the workshop window is up */
+    bool show_shot_graph;
     CastleMutationLog next_castle; /* workshop preview of the next island's castle growth */
     bool world_live;
     uint32_t last_seed; /* last seed app_new_match tried; R retries last_seed + 1 after a failure */
@@ -530,6 +531,7 @@ static HudModel hud_model(const App *a, const float *view_proj) {
         .stone_in_flight = a->treb.stone_in_flight,
         .stone_pos = a->treb.stone_in_flight ? b3Body_GetPosition(a->treb.stone) : c,
         .shot = &a->shot,
+        .show_shot_graph = a->show_shot_graph,
         .cargo = &a->cargo,
         .scatter = &a->scatter,
         .view_proj = view_proj,
@@ -693,6 +695,7 @@ App *app_create(uint32_t seed) {
 
     camera_init(&a->camera);
     run_start(&a->run, seed);
+    a->show_shot_graph = true;
     a->debug = (HudDebug){.show = false, .time_scale = 1.0f, .seed_input = (int)seed,
                           .regenerate = false, .spec = trebuchet_default_spec(),
                           .tier_input = 1, .castle_seed_input = (int)seed};
@@ -748,6 +751,9 @@ bool app_frame(App *a) {
 
     if (a->input.f1_pressed) {
         a->debug.show = !a->debug.show;
+    }
+    if (a->input.g_pressed) {
+        a->show_shot_graph = !a->show_shot_graph;
     }
     if (a->debug.regenerate) {
         a->debug.regenerate = false;
