@@ -17,7 +17,7 @@ void test_castle_stands_on_its_own(void) {
     Castle c;
     CastleGenome g = castle_genome_base();
     castle_build(&c, &p, &g, (b3Vec3){0.0f, 0.0f, 0.0f}, 0.0f);
-    TEST_ASSERT_EQUAL_INT(2, c.block_count);
+    TEST_ASSERT_EQUAL_INT(4, c.block_count); /* shaft, crown, banner pole and flag */
     castle_sim(&p, 5.0f);
     TEST_ASSERT_FALSE(castle_is_toppled(&c));
     physics_shutdown(&p);

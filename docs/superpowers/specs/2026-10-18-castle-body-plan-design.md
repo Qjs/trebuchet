@@ -191,3 +191,34 @@ The castle frame is unchanged: it is rotated by `facing_yaw`, and the front
 
 **Unchanged suites:** the existing castle, run, scatter and app-level tests
 still pass.
+
+## Changes found during implementation (2026-10-18)
+
+- **Growth per tier** happens in two phases:
+  1. `CASTLE_ANATOMY_PER_TIER` (1) visible **anatomy** change: story, legs,
+     arms, counterweight, pendulum or brittle legs.
+  2. **Strength** draws (wider keep, heavier crown or shaft, plinth, walls,
+     buttresses) until the band is reached.
+
+  Each tier makes at most `CASTLE_MUTATIONS_PER_TIER` (5) changes, and the
+  table gains a `kind` column.
+
+  Why: anatomy usually *lowers* the tipping energy (a raised centre of mass, a
+  narrower stance, lopsided weight). With one shared draw, growth either
+  stacked 10+ changes into tier 2 or, with a "never easier" rule, never grew
+  legs or arms at all.
+- **Bands no longer overlap.** Tier t's band is `[1 + BAND_LO(t−1)`,
+  `+ BAND_WIDTH]` with a width of 0.4, so each tier must keep growing. The old
+  `BAND_HI` slope let tier 5's band start below tier 4's top.
+- **Brittle welds.**
+  - The snap limit is 10 × the trunk's weight per leg. At rest the splayed
+    legs carry up to about 8 kN against foot friction.
+  - Welds only arm after 30 physics steps. The first solver steps spike past
+    20 kN while the welds start from rest.
+- **Leg and arm sizes.**
+  - Leg and arm-beam density is 20, so a welded leg isn't 1/170 of the
+    trunk's mass, which made the weld unstable.
+  - Legs start 0.02 m plus their corner drop above the footing, so they don't
+    spawn inside it.
+  - Parts are chunkier so they read at a distance: legs 1.1 m thick, starting
+    4 m long at 25° splay; arm beams 0.8 m; counterweights 1.7 m cubes.

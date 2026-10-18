@@ -48,6 +48,7 @@ static const float COLOR_TRACE[4] = {1.0f, 0.85f, 0.2f, 1.0f};
 static const float COLOR_GHOST[4] = {0.92f, 0.95f, 1.0f, 0.6f};
 static const float COLOR_IMPACT[4] = {1.0f, 0.45f, 0.3f, 0.9f};
 static const float COLOR_CRATE[4] = {0.72f, 0.52f, 0.26f, 1.0f};
+static const float COLOR_BANNER[4] = {0.85f, 0.15f, 0.12f, 1.0f};
 static const float CRATE_HALF = 0.3f;
 
 struct App {
@@ -350,6 +351,7 @@ static void update_world(App *a, float dt) {
             ++a->stats.shots_fired;
         }
         mi.stone_released |= a->treb.just_released;
+        castle_update(&a->castle);
         mi.castle_toppled |= castle_is_toppled(&a->castle);
         a->accumulator -= PHYSICS_DT;
         ++steps;
@@ -415,7 +417,8 @@ static void draw_world(App *a) {
     }
     for (int i = 0; i < a->castle.block_count; ++i) {
         const CastleBlock *b = &a->castle.blocks[i];
-        draw_part(a, &a->cube, b3Body_GetTransform(b->body), b->local, b->half, COLOR_STONE);
+        draw_part(a, &a->cube, b3Body_GetTransform(b->body), b->local, b->half,
+                  b->kind == CASTLE_BANNER ? COLOR_BANNER : COLOR_STONE);
     }
     for (int i = 0; i < a->treb.part_count; ++i) {
         const TrebPart *p = &a->treb.parts[i];
