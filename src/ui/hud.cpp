@@ -1,4 +1,5 @@
 #include "ui/hud.h"
+#include "ui/fonts.h"
 
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui.h"
@@ -11,7 +12,6 @@
 #include <stdio.h>
 
 static const float MARGIN = 12.0f;
-static const float MAP_SIZE = 170.0f; /* at layout scale 1 */
 static const ImVec2 GRAPH_SIZE(360.0f, 160.0f);
 static const ImU32 COL_OUTLINE = IM_COL32(20, 20, 20, 255);
 static const ImU32 COL_CASTLE = IM_COL32(220, 50, 40, 255);
@@ -23,7 +23,9 @@ static const ImGuiWindowFlags OVERLAY_FLAGS = ImGuiWindowFlags_NoDecoration | Im
                                               ImGuiWindowFlags_NoNav;
 
 static int s_graph_mode = 0; /* 0: speed, 1: energy */
-static ImFont *s_bar_font = nullptr; /* scalable font for the bar; NULL falls back to the default */
+static ImFont *s_font_body = nullptr;  /* Roboto; NULL (font load failed) falls back to the default */
+static ImFont *s_font_title = nullptr; /* Karla */
+static ImFont *s_font_mono = nullptr;  /* Cousine */
 static int s_prev_cargo = 0;
 static float s_flash = 0.0f; /* seconds left on the newest-slot pickup flash */
 static const float FLASH_SECONDS = 0.6f;
@@ -36,8 +38,15 @@ bool hud_init(SDL_Window *window, SDL_GLContext gl, const char *glsl_version) {
     ImPlot::CreateContext();
     ImGuiIO &io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    io.Fonts->AddFontDefault();                    /* first font stays the ImGui default */
-    s_bar_font = io.Fonts->AddFontDefaultVector(); /* scalable, for the bottom bar */
+    io.Fonts->AddFontDefault(); /* first font stays the ImGui default (debug panel, plots) */
+    ImFontConfig cfg;
+    cfg.FontDataOwnedByAtlas = false; /* static embedded data */
+    s_font_body = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(treb_font_roboto),
+                                                 static_cast<int>(treb_font_roboto_size), 16.0f, &cfg);
+    s_font_title = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(treb_font_karla),
+                                                  static_cast<int>(treb_font_karla_size), 16.0f, &cfg);
+    s_font_mono = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(treb_font_cousine),
+                                                 static_cast<int>(treb_font_cousine_size), 16.0f, &cfg);
     ImGui::StyleColorsDark();
     return ImGui_ImplSDL3_InitForOpenGL(window, gl) && ImGui_ImplOpenGL3_Init(glsl_version);
 }
@@ -59,273 +68,6 @@ bool hud_wants_mouse(void) {
 
 bool hud_wants_keyboard(void) {
     return ImGui::GetIO().WantCaptureKeyboard;
-}
-
-static void status_window(const HudModel *m) {
-    ImGui::SetNextWindowPos(ImVec2(MARGIN, MARGIN));
-    ImGui::SetNextWindowBgAlpha(0.6f);
-    if (ImGui::Begin("status", nullptr, OVERLAY_FLAGS | ImGuiWindowFlags_NoInputs)) {
-        ImGui::Text("%s  |  Castle %.0f m", match_state_name(m->state), static_cast<double>(m->distance_m));
-        if (m->state == MATCH_DRIVING || m->state == MATCH_AIMING) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("  R: restart");
-        }
-    }
-    ImGui::End();
-}
-
-/* ---- Bottom HUD bar: cargo slots, heading tape, elevation dial, shot readout, minimap ---- */
-
-
-static const ImU32 COL_BAR_BG = IM_COL32(14, 17, 22, 200);
-static const ImU32 COL_BAR_EDGE = IM_COL32(200, 160, 80, 160);
-static const ImU32 COL_TEXT = IM_COL32(235, 235, 235, 255);
-static const ImU32 COL_DIM = IM_COL32(150, 150, 150, 255);
-static const ImU32 COL_GOLD = IM_COL32(255, 200, 70, 255);
-static const ImU32 COL_SOCKET = IM_COL32(40, 44, 50, 255);
-static const ImU32 COL_SOCKET_RIM = IM_COL32(90, 95, 105, 255);
-
-struct Bar {
-    ImDrawList *dl;
-    ImFont *font;
-    float s;    /* layout scale */
-    float f;    /* text size */
-    ImVec2 lo;  /* top-left of the bar */
-    ImVec2 hi;  /* bottom-right */
-    float map;  /* minimap edge length */
-};
-
-/* Bar and minimap scale with the window: 1 at 800 px tall, narrowing for slim windows. */
-static float layout_scale(ImVec2 disp) {
-    return fminf(fmaxf(fminf(disp.y / 800.0f, disp.x / 1100.0f), 0.6f), 1.5f);
-}
-
-static float bar_height(ImVec2 disp) {
-    return 140.0f * layout_scale(disp);
-}
-
-/* Slim windows: the minimap sits above the bar so the bar gets the full width. */
-static bool map_above_bar(ImVec2 disp) {
-    return disp.x < 760.0f;
-}
-
-static ImU32 fade(ImU32 col, float alpha) {
-    const unsigned a = static_cast<unsigned>(static_cast<float>((col >> IM_COL32_A_SHIFT) & 0xFF) * alpha);
-    return (col & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
-}
-
-static ImVec2 text_size(const Bar &b, float size, const char *text) {
-    return b.font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
-}
-
-/* align: 0 left, 0.5 centered, 1 right of pos.x; pos.y is the top. */
-static void bar_text(const Bar &b, float size, ImVec2 pos, ImU32 col, const char *text, float align = 0.0f) {
-    pos.x -= text_size(b, size, text).x * align;
-    b.dl->AddText(b.font, size, pos, col, text);
-}
-
-static void cargo_slots(const Bar &b, const Cargo *c, float right_limit) {
-    const float s = b.s;
-    const ImVec2 o(b.lo.x + MARGIN, b.lo.y + 10.0f * s);
-    char buf[48];
-    snprintf(buf, sizeof buf, "CARGO  %d/%d", c->count, c->capacity);
-    bar_text(b, b.f, o, COL_DIM, buf);
-
-    const float gap = 10.0f * s;
-    float r = 20.0f * s;
-    const float avail = right_limit - o.x - 60.0f * s;
-    if (c->capacity > 0 && static_cast<float>(c->capacity) * (2.0f * r + gap) > avail) {
-        r = fmaxf(5.0f, (avail / static_cast<float>(c->capacity) - gap) * 0.5f);
-    }
-    const float cy = o.y + b.f + 8.0f * s + r;
-    float x = o.x + r;
-    for (int i = 0; i < c->capacity; ++i, x += 2.0f * r + gap) {
-        const ImVec2 ctr(x, cy);
-        b.dl->AddCircleFilled(ctr, r, COL_SOCKET);
-        b.dl->AddCircle(ctr, r, COL_SOCKET_RIM, 0, 1.5f * s);
-        if (i >= c->count) {
-            continue;
-        }
-        /* Stone disc sized by mass (60..400 kg), with a highlight for a little roundness. */
-        const float k = fminf(fmaxf((c->mass[i] - 60.0f) / 340.0f, 0.0f), 1.0f);
-        const float sr = r * (0.55f + 0.35f * k);
-        b.dl->AddCircleFilled(ctr, sr, IM_COL32(120, 118, 112, 255));
-        b.dl->AddCircleFilled(ctr - ImVec2(sr, sr) * 0.25f, sr * 0.6f, IM_COL32(165, 162, 155, 255));
-        b.dl->AddCircle(ctr, sr, IM_COL32(50, 48, 45, 255), 0, 1.0f * s);
-        if (i == c->selected) {
-            b.dl->AddCircle(ctr, r + 2.0f * s, COL_GOLD, 0, 2.5f * s);
-        }
-        if (i == c->count - 1 && s_flash > 0.0f) {
-            const float t = s_flash / FLASH_SECONDS;
-            b.dl->AddCircle(ctr, r + (1.0f - t) * 10.0f * s, fade(COL_GOLD, t), 0, 3.0f * s);
-        }
-        snprintf(buf, sizeof buf, "%.0f", static_cast<double>(c->mass[i]));
-        bar_text(b, b.f * 0.85f, ImVec2(x, cy + r + 4.0f * s), i == c->selected ? COL_GOLD : COL_TEXT, buf, 0.5f);
-    }
-    if (c->count > 1) {
-        bar_text(b, b.f * 0.85f, ImVec2(x - r, cy - b.f * 0.45f), COL_DIM, "Q: next");
-    }
-}
-
-/* Heading tape: 0 = north (-z, the minimap's top), 90 = east (+x). Shows the rig's own heading only. */
-static void heading_tape(const Bar &b, ImVec2 center_top, float width, float heading_deg) {
-    const float s = b.s;
-    const float h = 20.0f * s;
-    const ImVec2 lo(center_top.x - width * 0.5f, center_top.y);
-    const ImVec2 hi(lo.x + width, lo.y + h);
-    b.dl->AddRectFilled(lo, hi, IM_COL32(0, 0, 0, 120), 3.0f * s);
-    b.dl->PushClipRect(lo, hi, true);
-    static const char *const NAMES[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-    const float span = 60.0f; /* degrees each side of center */
-    const float ppd = width * 0.5f / span;
-    for (int d = static_cast<int>(floorf((heading_deg - span) / 5.0f)) * 5; static_cast<float>(d) <= heading_deg + span; d += 5) {
-        const float x = center_top.x + (static_cast<float>(d) - heading_deg) * ppd;
-        const int w = ((d % 360) + 360) % 360;
-        if (w % 45 == 0) {
-            bar_text(b, b.f * 0.9f, ImVec2(x, lo.y + 2.0f * s), w == 0 ? COL_GOLD : COL_TEXT, NAMES[w / 45], 0.5f);
-        } else {
-            const float th = (w % 15 == 0 ? 7.0f : 4.0f) * s;
-            b.dl->AddLine(ImVec2(x, hi.y - th), ImVec2(x, hi.y), COL_DIM, 1.0f * s);
-        }
-    }
-    b.dl->PopClipRect();
-    const ImVec2 m(center_top.x, lo.y);
-    b.dl->AddTriangleFilled(m + ImVec2(-5.0f * s, -5.0f * s), m + ImVec2(5.0f * s, -5.0f * s), m + ImVec2(0.0f, 2.0f * s),
-                            COL_GOLD);
-    b.dl->AddLine(ImVec2(m.x, lo.y), ImVec2(m.x, hi.y), fade(COL_GOLD, 0.6f), 1.0f * s);
-    char buf[16];
-    snprintf(buf, sizeof buf, "%03.0f\xc2\xb0", static_cast<double>(heading_deg));
-    bar_text(b, b.f, ImVec2(hi.x + 8.0f * s, lo.y + (h - b.f) * 0.5f), COL_TEXT, buf);
-}
-
-/* Quarter-circle protractor, pivot at its bottom-left: 0 deg points right, 90 deg straight up. */
-static void elevation_dial(const Bar &b, ImVec2 pivot, float radius, float elev_deg, float alpha) {
-    const float s = b.s;
-    const float deg = B3_PI / 180.0f;
-    ImDrawList *dl = b.dl;
-    dl->PathLineTo(pivot);
-    dl->PathArcTo(pivot, radius, -90.0f * deg, 0.0f, 32);
-    dl->PathFillConvex(fade(IM_COL32(0, 0, 0, 130), alpha));
-    /* Settable range (TREB_RELEASE_MIN..MAX gives 15..75 deg of elevation). */
-    dl->PathArcTo(pivot, radius * 0.9f, -75.0f * deg, -15.0f * deg, 32);
-    dl->PathStroke(fade(IM_COL32(200, 160, 80, 70), alpha), radius * 0.2f);
-    for (int d = 0; d <= 90; d += 15) {
-        const ImVec2 dir(cosf(-static_cast<float>(d) * deg), sinf(-static_cast<float>(d) * deg));
-        const float in = d % 45 == 0 ? 0.78f : 0.88f;
-        dl->AddLine(pivot + dir * radius * in, pivot + dir * radius, fade(COL_DIM, alpha), 1.2f * s);
-    }
-    dl->AddLine(pivot, pivot + ImVec2(radius, 0.0f), fade(COL_DIM, alpha), 1.2f * s);
-    dl->AddLine(pivot, pivot - ImVec2(0.0f, radius), fade(COL_DIM, alpha), 1.2f * s);
-    const ImVec2 dir(cosf(-elev_deg * deg), sinf(-elev_deg * deg));
-    dl->AddLine(pivot, pivot + dir * radius * 0.96f, fade(COL_GOLD, alpha), 3.0f * s);
-    dl->AddCircleFilled(pivot, 4.0f * s, fade(COL_GOLD, alpha));
-    char buf[16];
-    snprintf(buf, sizeof buf, "%.0f\xc2\xb0", static_cast<double>(elev_deg));
-    const ImVec2 at = pivot + dir * (radius + 6.0f * s + b.f * 0.6f);
-    bar_text(b, b.f, at - ImVec2(0.0f, b.f * 0.5f), fade(COL_TEXT, alpha), buf, 0.5f);
-}
-
-static const char *bar_prompt(const HudModel *m) {
-    const bool empty = !m->cargo || m->cargo->count == 0;
-    switch (m->state) {
-    case MATCH_DRIVING:
-        if (m->nearest_stone >= 0) {
-            return m->cargo && cargo_is_full(m->cargo) ? "Cargo full" : "E: pick up stone";
-        }
-        return empty ? "Find stones to collect" : "X: brace to aim";
-    case MATCH_AIMING:
-        if (empty && m->selected_mass <= 0.0f) {
-            return "No stones: X to unbrace and collect";
-        }
-        if (!m->legs_planted) {
-            return "Bracing...";
-        }
-        return m->charging ? "Release to fire" : "Hold Space to fire";
-    case MATCH_FIRING:
-        return "Firing";
-    case MATCH_FLIGHT:
-        return "In flight";
-    default:
-        return "";
-    }
-}
-
-static void shot_readout(const Bar &b, const HudModel *m, ImVec2 o, float width) {
-    const float s = b.s;
-    const float line = b.f + 6.0f * s;
-    char buf[96];
-    if (m->state == MATCH_AIMING && m->selected_mass > 0.0f) {
-        const double v = static_cast<double>(m->predicted_speed);
-        const double ke = 0.5 * static_cast<double>(m->selected_mass) * v * v / 1000.0;
-        snprintf(buf, sizeof buf, "%.0f kg   v0 %.0f m/s   KE %.0f kJ", static_cast<double>(m->selected_mass), v, ke);
-        if (text_size(b, b.f, buf).x > width) {
-            snprintf(buf, sizeof buf, "%.0f kg  %.0f m/s", static_cast<double>(m->selected_mass), v);
-        }
-        bar_text(b, b.f, o, COL_TEXT, buf);
-    } else if (m->cargo && m->cargo->count > 0) {
-        snprintf(buf, sizeof buf, "Selected %.0f kg", static_cast<double>(cargo_selected_mass(m->cargo)));
-        bar_text(b, b.f, o, COL_TEXT, buf);
-    } else {
-        bar_text(b, b.f, o, COL_DIM, "No stones aboard");
-    }
-    o.y += line;
-    bar_text(b, b.f * 1.1f, o, COL_GOLD, bar_prompt(m));
-    o.y += line + 2.0f * s;
-    const bool aiming = m->state == MATCH_AIMING || m->state == MATCH_FIRING;
-    if (aiming) {
-        const ImVec2 lo = o;
-        const ImVec2 hi(o.x + fminf(width, 220.0f * s), o.y + 10.0f * s);
-        b.dl->AddRectFilled(lo, hi, IM_COL32(0, 0, 0, 150), 2.0f * s);
-        const float fill = m->state == MATCH_FIRING ? 1.0f : m->power;
-        if (fill > 0.0f) {
-            const ImU32 col = IM_COL32(static_cast<int>(120.0f + 135.0f * fill), static_cast<int>(200.0f - 120.0f * fill), 60, 255);
-            b.dl->AddRectFilled(lo, ImVec2(lo.x + (hi.x - lo.x) * fill, hi.y), col, 2.0f * s);
-        }
-        b.dl->AddRect(lo, hi, COL_SOCKET_RIM, 2.0f * s);
-        o.y += 16.0f * s;
-    }
-    const char *hint = aiming ? "W/S elevation   A/D rotate   Q stone" : "WASD drive   E pick up   X brace";
-    if (text_size(b, b.f * 0.85f, hint).x <= width) {
-        bar_text(b, b.f * 0.85f, o, COL_DIM, hint);
-    }
-}
-
-static void bottom_bar(const HudModel *m) {
-    const ImVec2 disp = ImGui::GetIO().DisplaySize;
-    Bar b;
-    b.s = layout_scale(disp);
-    b.f = 16.0f * fmaxf(b.s, 0.85f);
-    b.font = s_bar_font ? s_bar_font : ImGui::GetFont();
-    b.dl = ImGui::GetBackgroundDrawList();
-    const float H = bar_height(disp);
-    b.lo = ImVec2(0.0f, disp.y - H);
-    b.hi = disp;
-    b.map = 170.0f * b.s;
-    b.dl->AddRectFilledMultiColor(b.lo, b.hi, IM_COL32(14, 17, 22, 150), IM_COL32(14, 17, 22, 150), COL_BAR_BG,
-                                  COL_BAR_BG);
-    b.dl->AddLine(b.lo, ImVec2(b.hi.x, b.lo.y), COL_BAR_EDGE, 1.5f * b.s);
-
-    /* Center group: heading tape over [dial | readout]; kept clear of the cargo and the minimap. */
-    const float s = b.s;
-    const float dial_r = H - 56.0f * s;
-    const float readout_w = 270.0f * s;
-    const float group_w = dial_r + 44.0f * s + readout_w;
-    const float map_left =
-        map_above_bar(disp) ? disp.x : disp.x - b.map - 2.0f * MARGIN - 2.0f * ImGui::GetStyle().WindowPadding.x;
-    float left = fminf(disp.x * 0.5f - group_w * 0.5f, map_left - group_w);
-    const float cargo_w = 0.30f * disp.x;
-    left = fmaxf(left, cargo_w);
-
-    if (m->cargo) {
-        cargo_slots(b, m->cargo, left - 12.0f * s);
-    }
-    const float heading = fmodf(atan2f(sinf(m->treb_yaw), -cosf(m->treb_yaw)) * (180.0f / B3_PI) + 360.0f, 360.0f);
-    const float tape_w = fminf(240.0f * s, group_w - 60.0f * s);
-    heading_tape(b, ImVec2(left + tape_w * 0.5f, b.lo.y + 10.0f * s), tape_w, heading);
-    const bool aiming = m->state == MATCH_AIMING || m->state == MATCH_FIRING;
-    const ImVec2 pivot(left + 6.0f * s, b.hi.y - 12.0f * s);
-    elevation_dial(b, pivot, dial_r, m->elevation_deg, aiming ? 1.0f : 0.4f);
-    shot_readout(b, m, ImVec2(pivot.x + dial_r + 44.0f * s, b.lo.y + 40.0f * s), fminf(readout_w, map_left - pivot.x - dial_r - 52.0f * s));
 }
 
 static void label_at(ImDrawList *dl, ImVec2 center, const char *text, ImU32 col) {
@@ -375,28 +117,6 @@ static void stone_labels(const HudModel *m) {
     }
 }
 
-static void result_overlay(const HudModel *m) {
-    if (m->state != MATCH_WON && m->state != MATCH_LOST) {
-        return;
-    }
-    ImGuiIO &io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.35f), ImGuiCond_Always,
-                            ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowBgAlpha(0.75f);
-    const ImGuiWindowFlags flags =
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
-    if (ImGui::Begin("result", nullptr, flags)) {
-        if (m->state == MATCH_WON) {
-            ImGui::Text("Castle destroyed!");
-            ImGui::Text("Press R to sail to the next island");
-        } else {
-            ImGui::Text("%s", m->lose_reason == LOSE_SUNK ? "Your trebuchet sank." : "Out of stones.");
-            ImGui::Text("Press R to retry this island");
-        }
-    }
-    ImGui::End();
-}
-
 static void error_overlay(void) {
     ImGuiIO &io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.35f), ImGuiCond_Always,
@@ -411,6 +131,351 @@ static void error_overlay(void) {
     ImGui::End();
 }
 
+/* ---- Bottom HUD bar ----
+ * Bordered cards (status, cargo, aim, shot, map) on a dark strip along the bottom edge. Cards flow
+ * left to right and wrap into extra rows on narrow windows; the shot card stretches to fill its row. */
+
+static const ImU32 COL_BAR_BG = IM_COL32(12, 15, 21, 215);
+static const ImU32 COL_CARD = IM_COL32(24, 29, 39, 235);
+static const ImU32 COL_CARD_EDGE = IM_COL32(72, 82, 100, 255);
+static const ImU32 COL_BRASS = IM_COL32(214, 170, 92, 255);
+static const ImU32 COL_TEXT = IM_COL32(232, 234, 238, 255);
+static const ImU32 COL_DIM = IM_COL32(138, 146, 160, 255);
+static const ImU32 COL_GOLD = IM_COL32(255, 200, 70, 255);
+static const ImU32 COL_SOCKET = IM_COL32(14, 17, 23, 255);
+static const ImU32 COL_SOCKET_RIM = IM_COL32(84, 92, 108, 255);
+
+struct Bar {
+    ImDrawList *dl;
+    float s; /* layout scale */
+    float f; /* body text size */
+};
+
+/* 1 at 800 px tall, shrinking a little for slim windows; narrower still wraps cards into rows. */
+static float layout_scale(ImVec2 disp) {
+    return fminf(fmaxf(fminf(disp.y / 800.0f, disp.x / 1000.0f), 0.75f), 1.5f);
+}
+
+static ImU32 fade(ImU32 col, float alpha) {
+    const unsigned a = static_cast<unsigned>(static_cast<float>((col >> IM_COL32_A_SHIFT) & 0xFF) * alpha);
+    return (col & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
+}
+
+static ImFont *font_or_default(ImFont *f) {
+    return f ? f : ImGui::GetFont();
+}
+
+static float text_w(ImFont *font, float size, const char *text) {
+    return font_or_default(font)->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x;
+}
+
+/* Draws text with its top-left at pos (align 0.5 centers, 1 right-aligns on pos.x); returns its width. */
+static float put(const Bar &b, ImFont *font, float size, ImVec2 pos, ImU32 col, const char *text, float align = 0.0f) {
+    const float w = text_w(font, size, text);
+    b.dl->AddText(font_or_default(font), size, ImVec2(pos.x - w * align, pos.y), col, text);
+    return w;
+}
+
+/* A keycap ("E") followed by a dim action label; returns the x after it. */
+static float key_hint(const Bar &b, ImVec2 pos, const char *key, const char *label) {
+    const float s = b.s;
+    const float size = b.f * 0.8f;
+    const float kw = fmaxf(text_w(s_font_mono, size, key) + 8.0f * s, size + 4.0f * s);
+    const ImVec2 lo = pos;
+    const ImVec2 hi(pos.x + kw, pos.y + size + 4.0f * s);
+    b.dl->AddRectFilled(lo, hi, IM_COL32(48, 55, 70, 255), 3.0f * s);
+    b.dl->AddRect(lo, hi, COL_SOCKET_RIM, 3.0f * s);
+    put(b, s_font_mono, size, ImVec2((lo.x + hi.x) * 0.5f, lo.y + 2.0f * s), COL_TEXT, key, 0.5f);
+    const float lw = put(b, s_font_body, size, ImVec2(hi.x + 5.0f * s, lo.y + 2.0f * s), COL_DIM, label);
+    return hi.x + 5.0f * s + lw + 12.0f * s;
+}
+
+/* Card frame with an optional brass title and rule; returns the top-left of the content area. */
+static ImVec2 card(const Bar &b, ImVec2 lo, ImVec2 hi, const char *title) {
+    const float s = b.s;
+    b.dl->AddRectFilled(lo, hi, COL_CARD, 6.0f * s);
+    b.dl->AddRect(lo, hi, COL_CARD_EDGE, 6.0f * s, 1.0f * s);
+    if (!title) {
+        return lo + ImVec2(6.0f * s, 6.0f * s);
+    }
+    const float ts = b.f * 0.78f;
+    put(b, s_font_title, ts, lo + ImVec2(10.0f * s, 6.0f * s), COL_BRASS, title);
+    const float rule = lo.y + 6.0f * s + ts + 4.0f * s;
+    b.dl->AddLine(ImVec2(lo.x + 10.0f * s, rule), ImVec2(hi.x - 10.0f * s, rule), fade(COL_CARD_EDGE, 0.7f), 1.0f * s);
+    return ImVec2(lo.x + 10.0f * s, rule + 7.0f * s);
+}
+
+static const char *state_title(MatchState st) {
+    switch (st) {
+    case MATCH_DRIVING:
+        return "DRIVING";
+    case MATCH_AIMING:
+        return "AIMING";
+    case MATCH_FIRING:
+        return "FIRING";
+    case MATCH_FLIGHT:
+        return "IN FLIGHT";
+    case MATCH_WON:
+        return "VICTORY";
+    case MATCH_LOST:
+        return "DEFEAT";
+    }
+    return "";
+}
+
+static ImU32 state_color(MatchState st) {
+    switch (st) {
+    case MATCH_DRIVING:
+        return IM_COL32(120, 180, 255, 255);
+    case MATCH_AIMING:
+        return COL_GOLD;
+    case MATCH_FIRING:
+        return IM_COL32(255, 140, 60, 255);
+    case MATCH_FLIGHT:
+        return IM_COL32(120, 220, 230, 255);
+    case MATCH_WON:
+        return IM_COL32(120, 220, 120, 255);
+    case MATCH_LOST:
+        return IM_COL32(240, 90, 80, 255);
+    }
+    return COL_TEXT;
+}
+
+static void status_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
+    const float s = b.s;
+    ImVec2 o = card(b, lo, hi, "STATUS");
+    put(b, s_font_body, b.f * 1.35f, o, state_color(m->state), state_title(m->state));
+    o.y += b.f * 1.35f + 6.0f * s;
+    const float lw = put(b, s_font_body, b.f, o, COL_DIM, "Castle ");
+    char buf[32];
+    snprintf(buf, sizeof buf, "%.0f m", static_cast<double>(m->distance_m));
+    put(b, s_font_mono, b.f, ImVec2(o.x + lw, o.y), COL_TEXT, buf);
+    if (m->state == MATCH_DRIVING || m->state == MATCH_AIMING) {
+        key_hint(b, ImVec2(o.x, hi.y - b.f * 0.8f - 14.0f * s), "R", "restart");
+    }
+}
+
+static float cargo_slot_r(const Bar &b) {
+    return 17.0f * b.s;
+}
+
+static float cargo_card_w(const Bar &b, const Cargo *c) {
+    const float r = cargo_slot_r(b);
+    const float slots = static_cast<float>(c->capacity) * (2.0f * r + 8.0f * b.s) - 8.0f * b.s;
+    return fmaxf(slots + 20.0f * b.s + 6.0f, 130.0f * b.s);
+}
+
+static void cargo_card(const Bar &b, const Cargo *c, ImVec2 lo, ImVec2 hi) {
+    const float s = b.s;
+    char buf[48];
+    snprintf(buf, sizeof buf, "CARGO  %d / %d", c->count, c->capacity);
+    const ImVec2 o = card(b, lo, hi, buf);
+    const float r = cargo_slot_r(b);
+    const float cy = o.y + r + 2.0f * s;
+    float x = o.x + r;
+    for (int i = 0; i < c->capacity; ++i, x += 2.0f * r + 8.0f * s) {
+        const ImVec2 ctr(x, cy);
+        b.dl->AddCircleFilled(ctr, r, COL_SOCKET);
+        b.dl->AddCircle(ctr, r, COL_SOCKET_RIM, 0, 1.5f * s);
+        if (i >= c->count) {
+            continue;
+        }
+        /* Stone disc sized by mass (60..400 kg), with a highlight for a little roundness. */
+        const float k = fminf(fmaxf((c->mass[i] - 60.0f) / 340.0f, 0.0f), 1.0f);
+        const float sr = r * (0.55f + 0.35f * k);
+        b.dl->AddCircleFilled(ctr, sr, IM_COL32(118, 116, 110, 255));
+        b.dl->AddCircleFilled(ctr - ImVec2(sr, sr) * 0.25f, sr * 0.6f, IM_COL32(168, 165, 158, 255));
+        b.dl->AddCircle(ctr, sr, IM_COL32(45, 43, 40, 255), 0, 1.0f * s);
+        if (i == c->selected) {
+            b.dl->AddCircle(ctr, r + 2.5f * s, COL_GOLD, 0, 2.5f * s);
+        }
+        if (i == c->count - 1 && s_flash > 0.0f) {
+            const float t = s_flash / FLASH_SECONDS;
+            b.dl->AddCircle(ctr, r + (1.0f - t) * 10.0f * s, fade(COL_GOLD, t), 0, 3.0f * s);
+        }
+        snprintf(buf, sizeof buf, "%.0f", static_cast<double>(c->mass[i]));
+        put(b, s_font_mono, b.f * 0.8f, ImVec2(x, cy + r + 5.0f * s), i == c->selected ? COL_GOLD : COL_TEXT, buf, 0.5f);
+    }
+    if (c->count > 1) {
+        key_hint(b, ImVec2(o.x, hi.y - b.f * 0.8f - 12.0f * s), "Q", "next stone");
+    } else if (c->count == 0) {
+        put(b, s_font_body, b.f * 0.8f, ImVec2(o.x, cy + r + 5.0f * s), COL_DIM, "empty: collect stones");
+    }
+}
+
+/* Heading tape: 0 = north (-z, the minimap's top), 90 = east (+x). Shows the rig's own heading only. */
+static void heading_tape(const Bar &b, ImVec2 lo, float width, float heading_deg) {
+    const float s = b.s;
+    const float h = 20.0f * s;
+    const ImVec2 hi(lo.x + width, lo.y + h);
+    const float cx = lo.x + width * 0.5f;
+    b.dl->AddRectFilled(lo, hi, COL_SOCKET, 3.0f * s);
+    b.dl->AddRect(lo, hi, COL_SOCKET_RIM, 3.0f * s);
+    b.dl->PushClipRect(lo, hi, true);
+    static const char *const NAMES[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+    const float span = 60.0f; /* degrees each side of center */
+    const float ppd = width * 0.5f / span;
+    for (int d = static_cast<int>(floorf((heading_deg - span) / 5.0f)) * 5; static_cast<float>(d) <= heading_deg + span;
+         d += 5) {
+        const float x = cx + (static_cast<float>(d) - heading_deg) * ppd;
+        const int w = ((d % 360) + 360) % 360;
+        if (w % 45 == 0) {
+            put(b, s_font_title, b.f * 0.82f, ImVec2(x, lo.y + 2.0f * s), w == 0 ? COL_GOLD : COL_TEXT, NAMES[w / 45], 0.5f);
+        } else {
+            const float th = (w % 15 == 0 ? 7.0f : 4.0f) * s;
+            b.dl->AddLine(ImVec2(x, hi.y - th), ImVec2(x, hi.y), COL_DIM, 1.0f * s);
+        }
+    }
+    b.dl->PopClipRect();
+    b.dl->AddTriangleFilled(ImVec2(cx - 5.0f * s, lo.y - 1.0f), ImVec2(cx + 5.0f * s, lo.y - 1.0f),
+                            ImVec2(cx, lo.y + 5.0f * s), COL_GOLD);
+}
+
+/* Quarter-circle protractor, pivot at its bottom-left: 0 deg points right, 90 deg straight up. */
+static void elevation_dial(const Bar &b, ImVec2 pivot, float radius, float elev_deg, float alpha) {
+    const float s = b.s;
+    const float deg = B3_PI / 180.0f;
+    ImDrawList *dl = b.dl;
+    dl->PathLineTo(pivot);
+    dl->PathArcTo(pivot, radius, -90.0f * deg, 0.0f, 32);
+    dl->PathFillConvex(fade(COL_SOCKET, alpha));
+    /* Settable range (TREB_RELEASE_MIN..MAX gives 15..75 deg of elevation). */
+    dl->PathArcTo(pivot, radius * 0.9f, -75.0f * deg, -15.0f * deg, 32);
+    dl->PathStroke(fade(IM_COL32(214, 170, 92, 80), alpha), radius * 0.2f);
+    dl->PathArcTo(pivot, radius, -90.0f * deg, 0.0f, 32);
+    dl->PathStroke(fade(COL_SOCKET_RIM, alpha), 1.2f * s);
+    for (int d = 0; d <= 90; d += 15) {
+        const ImVec2 dir(cosf(-static_cast<float>(d) * deg), sinf(-static_cast<float>(d) * deg));
+        const float in = d % 45 == 0 ? 0.76f : 0.87f;
+        dl->AddLine(pivot + dir * radius * in, pivot + dir * radius, fade(COL_DIM, alpha), 1.2f * s);
+    }
+    dl->AddLine(pivot, pivot + ImVec2(radius, 0.0f), fade(COL_SOCKET_RIM, alpha), 1.2f * s);
+    dl->AddLine(pivot, pivot - ImVec2(0.0f, radius), fade(COL_SOCKET_RIM, alpha), 1.2f * s);
+    const ImVec2 dir(cosf(-elev_deg * deg), sinf(-elev_deg * deg));
+    dl->AddLine(pivot, pivot + dir * radius * 0.96f, fade(COL_GOLD, alpha), 3.0f * s);
+    dl->AddCircleFilled(pivot, 4.0f * s, fade(COL_GOLD, alpha));
+}
+
+static void aim_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
+    const float s = b.s;
+    const ImVec2 o = card(b, lo, hi, "AIM");
+    const float inner = hi.x - 10.0f * s - o.x;
+    char buf[16];
+
+    const float heading = fmodf(atan2f(sinf(m->treb_yaw), -cosf(m->treb_yaw)) * (180.0f / B3_PI) + 360.0f, 360.0f);
+    const float num_w = 52.0f * s;
+    heading_tape(b, o, inner - num_w, heading);
+    snprintf(buf, sizeof buf, "%03.0f\xc2\xb0", static_cast<double>(heading));
+    put(b, s_font_mono, b.f, ImVec2(hi.x - 10.0f * s, o.y + 1.0f * s), COL_TEXT, buf, 1.0f);
+
+    const bool aiming = m->state == MATCH_AIMING || m->state == MATCH_FIRING;
+    const float top = o.y + 20.0f * s + 8.0f * s;
+    const float radius = hi.y - 8.0f * s - top;
+    const ImVec2 pivot(o.x + 2.0f * s, hi.y - 8.0f * s);
+    elevation_dial(b, pivot, radius, m->elevation_deg, aiming ? 1.0f : 0.45f);
+
+    const float vx = pivot.x + radius + 16.0f * s;
+    put(b, s_font_title, b.f * 0.75f, ImVec2(vx, top + 2.0f * s), COL_DIM, "ELEVATION");
+    snprintf(buf, sizeof buf, "%.0f\xc2\xb0", static_cast<double>(m->elevation_deg));
+    put(b, s_font_mono, b.f * 1.6f, ImVec2(vx, top + b.f * 0.9f), aiming ? COL_TEXT : COL_DIM, buf);
+    if (aiming) {
+        key_hint(b, ImVec2(vx, hi.y - b.f * 0.8f - 12.0f * s), "W/S", "adjust");
+    }
+}
+
+static const char *bar_prompt(const HudModel *m) {
+    const bool empty = !m->cargo || m->cargo->count == 0;
+    switch (m->state) {
+    case MATCH_DRIVING:
+        if (m->nearest_stone >= 0) {
+            return m->cargo && cargo_is_full(m->cargo) ? "Cargo full" : "Press E to pick up the stone";
+        }
+        return empty ? "Find stones to collect" : "Press X to brace and aim";
+    case MATCH_AIMING:
+        if (empty && m->selected_mass <= 0.0f) {
+            return "No stones: X to unbrace and collect";
+        }
+        if (!m->legs_planted) {
+            return "Bracing...";
+        }
+        return m->charging ? "Release to fire!" : "Hold Space to fire";
+    case MATCH_FIRING:
+        return "Firing";
+    case MATCH_FLIGHT:
+        return "Stone in flight";
+    case MATCH_WON:
+        return "Castle destroyed! R: next island";
+    case MATCH_LOST:
+        return "R: retry this island";
+    }
+    return "";
+}
+
+/* "label value" pairs in one line: dim labels, bright monospace values. */
+static float stat(const Bar &b, ImVec2 pos, const char *label, const char *value) {
+    const float lw = put(b, s_font_body, b.f * 0.8f, ImVec2(pos.x, pos.y + b.f * 0.15f), COL_DIM, label);
+    const float vw = put(b, s_font_mono, b.f, ImVec2(pos.x + lw + 4.0f * b.s, pos.y), COL_TEXT, value);
+    return pos.x + lw + 4.0f * b.s + vw + 14.0f * b.s;
+}
+
+static void shot_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
+    const float s = b.s;
+    ImVec2 o = card(b, lo, hi, "SHOT");
+    const float right = hi.x - 10.0f * s;
+    char buf[32];
+    const bool aiming = m->state == MATCH_AIMING || m->state == MATCH_FIRING;
+    if (m->state == MATCH_AIMING && m->selected_mass > 0.0f) {
+        const double v = static_cast<double>(m->predicted_speed);
+        const double ke = 0.5 * static_cast<double>(m->selected_mass) * v * v / 1000.0;
+        float x = o.x;
+        snprintf(buf, sizeof buf, "%.0f kg", static_cast<double>(m->selected_mass));
+        x = stat(b, ImVec2(x, o.y), "Stone", buf);
+        snprintf(buf, sizeof buf, "%.0f m/s", v);
+        x = stat(b, ImVec2(x, o.y), "Launch", buf);
+        snprintf(buf, sizeof buf, "%.0f kJ", ke);
+        if (x + text_w(s_font_mono, b.f, buf) + 30.0f * s < right) {
+            stat(b, ImVec2(x, o.y), "Energy", buf);
+        }
+    } else if (m->cargo && m->cargo->count > 0) {
+        snprintf(buf, sizeof buf, "%.0f kg", static_cast<double>(cargo_selected_mass(m->cargo)));
+        stat(b, o, "Selected", buf);
+    } else {
+        put(b, s_font_body, b.f, o, COL_DIM, "No stones aboard");
+    }
+    o.y += b.f + 8.0f * s;
+    put(b, s_font_body, b.f * 1.15f, o, COL_GOLD, bar_prompt(m));
+    o.y += b.f * 1.15f + 8.0f * s;
+
+    if (aiming) {
+        const float lw = put(b, s_font_title, b.f * 0.75f, ImVec2(o.x, o.y), COL_DIM, "POWER");
+        const ImVec2 plo(o.x + lw + 8.0f * s, o.y + 1.0f * s);
+        const ImVec2 phi(right, plo.y + 10.0f * s);
+        b.dl->AddRectFilled(plo, phi, COL_SOCKET, 3.0f * s);
+        const float fill = m->state == MATCH_FIRING ? 1.0f : m->power;
+        if (fill > 0.0f) {
+            const ImU32 lo_col = IM_COL32(110, 200, 90, 255);
+            const ImU32 hi_col = IM_COL32(static_cast<int>(110.0f + 145.0f * fill), static_cast<int>(200.0f - 110.0f * fill), 60, 255);
+            b.dl->AddRectFilledMultiColor(plo, ImVec2(plo.x + (phi.x - plo.x) * fill, phi.y), lo_col, hi_col, hi_col, lo_col);
+        }
+        b.dl->AddRect(plo, phi, COL_SOCKET_RIM, 3.0f * s);
+    }
+
+    ImVec2 k(o.x, hi.y - b.f * 0.8f - 12.0f * s);
+    if (aiming) {
+        k.x = key_hint(b, k, "Space", "fire");
+        k.x = key_hint(b, k, "A/D", "rotate");
+        if (k.x + 60.0f * s < right) {
+            key_hint(b, k, "X", "unbrace");
+        }
+    } else if (m->state == MATCH_DRIVING) {
+        k.x = key_hint(b, k, "WASD", "drive");
+        k.x = key_hint(b, k, "E", "pick up");
+        if (k.x + 60.0f * s < right) {
+            key_hint(b, k, "X", "brace");
+        }
+    }
+}
+
 static ImVec2 map_point(const HudModel *m, ImVec2 origin, float size, float x, float z) {
     float u = 0.0f;
     float v = 0.0f;
@@ -418,53 +483,176 @@ static ImVec2 map_point(const HudModel *m, ImVec2 origin, float size, float x, f
     return origin + ImVec2(u, v) * size;
 }
 
-static void minimap_window(const HudModel *m) {
-    if (!m->island || m->minimap_tex == 0) {
+static void map_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
+    const float s = b.s;
+    ImDrawList *dl = b.dl;
+    const ImVec2 o = card(b, lo, hi, nullptr);
+    const float size = hi.x - 6.0f * s - o.x;
+    dl->AddImage(ImTextureRef(static_cast<ImTextureID>(m->minimap_tex)), o, o + ImVec2(size, size));
+    dl->AddRect(o, o + ImVec2(size, size), COL_CARD_EDGE);
+    dl->PushClipRect(o, o + ImVec2(size, size), true);
+
+    const ShotLog *sl = m->shot;
+    for (int i = 1; sl && i < sl->count; ++i) {
+        const b3Vec3 a = sl->samples[i - 1].pos;
+        const b3Vec3 c = sl->samples[i].pos;
+        dl->AddLine(map_point(m, o, size, a.x, a.z), map_point(m, o, size, c.x, c.z), COL_TRAIL, 1.5f);
+    }
+    for (int i = 0; m->scatter && i < m->scatter->stone_count; ++i) {
+        const b3Vec3 sp = m->scatter->stones[i].pos;
+        dl->AddCircleFilled(map_point(m, o, size, sp.x, sp.z), 2.5f * s, IM_COL32(200, 200, 200, 255));
+    }
+    const ImVec2 c = map_point(m, o, size, m->castle_pos.x, m->castle_pos.z);
+    const ImVec2 cs(4.0f * s, 4.0f * s);
+    dl->AddRectFilled(c - cs, c + cs, COL_CASTLE);
+    dl->AddRect(c - cs, c + cs, COL_OUTLINE);
+
+    /* Map u follows +x and v follows +z, so the world forward (sin yaw, cos yaw) maps directly. */
+    const ImVec2 p = map_point(m, o, size, m->treb_pos.x, m->treb_pos.z);
+    const ImVec2 fwd(sinf(m->treb_yaw), cosf(m->treb_yaw));
+    const ImVec2 side(-fwd.y, fwd.x);
+    const ImVec2 tip = p + fwd * 10.0f * s;
+    const ImVec2 left = p - fwd * 5.0f * s + side * 4.0f * s;
+    const ImVec2 right = p - fwd * 5.0f * s - side * 4.0f * s;
+    dl->AddTriangleFilled(tip, left, right, COL_TREB);
+    dl->AddTriangle(tip, left, right, COL_OUTLINE);
+    if (m->stone_in_flight) {
+        dl->AddCircleFilled(map_point(m, o, size, m->stone_pos.x, m->stone_pos.z), 3.0f * s, COL_STONE);
+    }
+    dl->PopClipRect();
+    put(b, s_font_title, b.f * 0.7f, o + ImVec2(4.0f * s, 2.0f * s), fade(COL_TEXT, 0.8f), "N");
+}
+
+enum { CARD_STATUS, CARD_CARGO, CARD_AIM, CARD_SHOT, CARD_MAP, CARD_COUNT };
+
+static void bottom_bar(const HudModel *m) {
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    Bar b;
+    b.s = layout_scale(disp);
+    b.f = 16.0f * b.s;
+    b.dl = ImGui::GetBackgroundDrawList();
+    const float s = b.s;
+    const float pad = 8.0f * s;
+    const float gap = 8.0f * s;
+    const float card_h = 132.0f * s;
+    const float shot_max = 440.0f * s;
+    const bool has_map = m->island && m->minimap_tex != 0;
+
+    float w[CARD_COUNT];
+    w[CARD_STATUS] = 150.0f * s;
+    w[CARD_CARGO] = m->cargo ? cargo_card_w(b, m->cargo) : 0.0f;
+    w[CARD_AIM] = 250.0f * s;
+    w[CARD_SHOT] = 250.0f * s; /* minimum; grows to fill its row up to shot_max */
+    w[CARD_MAP] = has_map ? card_h : 0.0f;
+
+    /* Greedy rows, then stretch the shot card and center each row. */
+    int row_of[CARD_COUNT];
+    float row_used[CARD_COUNT] = {0.0f};
+    int rows = 0;
+    const float avail = disp.x - 2.0f * pad;
+    for (int i = 0; i < CARD_COUNT; ++i) {
+        if (w[i] <= 0.0f) {
+            row_of[i] = -1;
+            continue;
+        }
+        const float need = (row_used[rows] > 0.0f ? gap : 0.0f) + w[i];
+        if (row_used[rows] > 0.0f && row_used[rows] + need > avail) {
+            ++rows;
+        }
+        row_used[rows] += (row_used[rows] > 0.0f ? gap : 0.0f) + w[i];
+        row_of[i] = rows;
+    }
+    ++rows;
+    if (row_of[CARD_SHOT] >= 0) {
+        const int r = row_of[CARD_SHOT];
+        const float grow = fminf(avail - row_used[r], shot_max - w[CARD_SHOT]);
+        if (grow > 0.0f) {
+            w[CARD_SHOT] += grow;
+            row_used[r] += grow;
+        }
+    }
+
+    const float bar_h = 2.0f * pad + static_cast<float>(rows) * card_h + static_cast<float>(rows - 1) * gap;
+    const ImVec2 bar_lo(0.0f, disp.y - bar_h);
+    b.dl->AddRectFilledMultiColor(bar_lo, disp, IM_COL32(12, 15, 21, 170), IM_COL32(12, 15, 21, 170), COL_BAR_BG,
+                                  COL_BAR_BG);
+    b.dl->AddLine(bar_lo, ImVec2(disp.x, bar_lo.y), fade(COL_BRASS, 0.7f), 1.5f * s);
+
+    float x[CARD_COUNT];
+    float row_x[CARD_COUNT];
+    for (int r = 0; r < rows; ++r) {
+        row_x[r] = pad + fmaxf(0.0f, (avail - row_used[r]) * 0.5f);
+    }
+    for (int i = 0; i < CARD_COUNT; ++i) {
+        if (row_of[i] < 0) {
+            continue;
+        }
+        x[i] = row_x[row_of[i]];
+        row_x[row_of[i]] += w[i] + gap;
+        const float top = bar_lo.y + pad + static_cast<float>(row_of[i]) * (card_h + gap);
+        const ImVec2 lo(x[i], top);
+        const ImVec2 hi(x[i] + w[i], top + card_h);
+        switch (i) {
+        case CARD_STATUS:
+            status_card(b, m, lo, hi);
+            break;
+        case CARD_CARGO:
+            cargo_card(b, m->cargo, lo, hi);
+            break;
+        case CARD_AIM:
+            aim_card(b, m, lo, hi);
+            break;
+        case CARD_SHOT:
+            shot_card(b, m, lo, hi);
+            break;
+        case CARD_MAP:
+            map_card(b, m, lo, hi);
+            break;
+        }
+    }
+}
+
+/* Victory / defeat panel: centered over a dimmed screen, styled like the bar's cards. */
+static void result_overlay(const HudModel *m) {
+    if (m->state != MATCH_WON && m->state != MATCH_LOST) {
         return;
     }
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
-    const float size = MAP_SIZE * layout_scale(disp);
-    const float bottom = map_above_bar(disp) ? disp.y - bar_height(disp) - 0.5f * MARGIN : disp.y - MARGIN;
-    ImGui::SetNextWindowPos(ImVec2(disp.x - MARGIN, bottom), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-    ImGui::SetNextWindowBgAlpha(0.75f);
-    if (ImGui::Begin("minimap", nullptr, OVERLAY_FLAGS | ImGuiWindowFlags_NoInputs)) {
-        ImVec2 o = ImGui::GetCursorScreenPos();
-        ImGui::Image(ImTextureRef(static_cast<ImTextureID>(m->minimap_tex)), ImVec2(size, size));
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        dl->PushClipRect(o, o + ImVec2(size, size), true);
+    Bar b;
+    b.s = 1.25f * layout_scale(disp); /* a step larger than the bar */
+    b.f = 16.0f * b.s;
+    b.dl = ImGui::GetForegroundDrawList();
+    const float s = b.s;
+    const bool won = m->state == MATCH_WON;
+    const ImU32 accent = state_color(m->state);
 
-        const ShotLog *s = m->shot;
-        for (int i = 1; s && i < s->count; ++i) {
-            const b3Vec3 a = s->samples[i - 1].pos;
-            const b3Vec3 b = s->samples[i].pos;
-            dl->AddLine(map_point(m, o, size, a.x, a.z), map_point(m, o, size, b.x, b.z), COL_TRAIL, 1.5f);
-        }
+    b.dl->AddRectFilled(ImVec2(0.0f, 0.0f), disp, IM_COL32(0, 0, 0, 90));
+    const ImVec2 size(fminf(440.0f * s, disp.x - 32.0f), 190.0f * s);
+    const ImVec2 lo(floorf((disp.x - size.x) * 0.5f), floorf(disp.y * 0.36f - size.y * 0.5f));
+    const ImVec2 hi = lo + size;
+    const float cx = (lo.x + hi.x) * 0.5f;
+    b.dl->AddRectFilled(lo, hi, COL_CARD | IM_COL32_A_MASK, 8.0f * s);
+    b.dl->PushClipRect(lo, ImVec2(hi.x, lo.y + 4.0f * s), true); /* accent band: top of the rounded panel */
+    b.dl->AddRectFilled(lo, hi, accent, 8.0f * s);
+    b.dl->PopClipRect();
+    b.dl->AddRect(lo, hi, fade(accent, 0.8f), 8.0f * s, 1.5f * s);
 
-        for (int i = 0; m->scatter && i < m->scatter->stone_count; ++i) {
-            const b3Vec3 sp = m->scatter->stones[i].pos;
-            dl->AddCircleFilled(map_point(m, o, size, sp.x, sp.z), 2.5f, IM_COL32(200, 200, 200, 255));
-        }
+    float y = lo.y + 20.0f * s;
+    put(b, s_font_title, b.f * 0.85f, ImVec2(cx, y), COL_BRASS, won ? "ISLAND CLEARED" : "ISLAND LOST", 0.5f);
+    y += b.f * 0.85f + 8.0f * s;
+    const float big = b.f * 2.6f;
+    put(b, s_font_body, big, ImVec2(cx, y), accent, state_title(m->state), 0.5f);
+    y += big + 6.0f * s;
+    b.dl->AddLine(ImVec2(cx - 70.0f * s, y), ImVec2(cx + 70.0f * s, y), fade(COL_CARD_EDGE, 0.9f), 1.0f * s);
+    y += 10.0f * s;
+    const char *reason = won ? "The castle has fallen."
+                             : (m->lose_reason == LOSE_SUNK ? "Your trebuchet sank." : "Out of stones.");
+    put(b, s_font_body, b.f, ImVec2(cx, y), COL_TEXT, reason, 0.5f);
 
-        ImVec2 c = map_point(m, o, size, m->castle_pos.x, m->castle_pos.z);
-        dl->AddRectFilled(c - ImVec2(4.0f, 4.0f), c + ImVec2(4.0f, 4.0f), COL_CASTLE);
-        dl->AddRect(c - ImVec2(4.0f, 4.0f), c + ImVec2(4.0f, 4.0f), COL_OUTLINE);
-
-        /* Map u follows +x and v follows +z, so the world forward (sin yaw, cos yaw) maps directly. */
-        ImVec2 p = map_point(m, o, size, m->treb_pos.x, m->treb_pos.z);
-        ImVec2 fwd(sinf(m->treb_yaw), cosf(m->treb_yaw));
-        ImVec2 side(-fwd.y, fwd.x);
-        ImVec2 tip = p + fwd * 10.0f;
-        ImVec2 left = p - fwd * 5.0f + side * 4.0f;
-        ImVec2 right = p - fwd * 5.0f - side * 4.0f;
-        dl->AddTriangleFilled(tip, left, right, COL_TREB);
-        dl->AddTriangle(tip, left, right, COL_OUTLINE);
-
-        if (m->stone_in_flight) {
-            dl->AddCircleFilled(map_point(m, o, size, m->stone_pos.x, m->stone_pos.z), 3.0f, COL_STONE);
-        }
-        dl->PopClipRect();
-    }
-    ImGui::End();
+    const char *action = won ? "sail to the next island" : "retry this island";
+    const float kw = fmaxf(text_w(s_font_mono, b.f * 0.8f, "R") + 8.0f * s, b.f * 0.8f + 4.0f * s);
+    const float hint_w = kw + 5.0f * s + text_w(s_font_body, b.f * 0.8f, action);
+    key_hint(b, ImVec2(cx - hint_w * 0.5f, hi.y - b.f * 0.8f - 20.0f * s), "R", action);
 }
 
 static ImPlotPoint kinetic_kj(int i, void *log) {
@@ -569,9 +757,7 @@ void hud_frame(const HudModel *m, HudDebug *debug) {
             s_prev_cargo = m->cargo->count;
         }
         s_flash = fmaxf(s_flash - ImGui::GetIO().DeltaTime, 0.0f);
-        status_window(m);
         bottom_bar(m);
-        minimap_window(m);
         stone_labels(m);
         shot_graph_window(m);
         result_overlay(m);
