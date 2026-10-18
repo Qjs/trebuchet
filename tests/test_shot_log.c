@@ -57,3 +57,22 @@ void test_shot_log_clear_empties_and_stops(void) {
     shot_log_record(&shot, (b3Vec3){0.0f, 0.0f, 0.0f}, (b3Vec3){0.0f, 0.0f, 0.0f});
     TEST_ASSERT_EQUAL_INT(0, shot.count);
 }
+
+void test_shot_log_marks_first_impact(void) {
+    shot_log_begin(&shot, 1.0f, 10.0f, 0.1f);
+    b3Vec3 v = {5.0f, 10.0f, 0.0f};
+    for (int i = 0; i < 5; ++i) { /* free flight: only gravity changes v */
+        shot_log_record(&shot, (b3Vec3){0.5f * (float)i, 1.0f, 0.0f}, v);
+        v.y -= 10.0f * 0.1f;
+    }
+    TEST_ASSERT_EQUAL_INT(-1, shot.impact);
+    shot_log_record(&shot, (b3Vec3){2.5f, 1.0f, 0.0f}, (b3Vec3){1.0f, 3.0f, 0.0f}); /* bounce */
+    TEST_ASSERT_EQUAL_INT(5, shot.impact);
+    shot_log_record(&shot, (b3Vec3){2.6f, 1.0f, 0.0f}, (b3Vec3){-4.0f, 0.0f, 0.0f}); /* later hits keep the first */
+    TEST_ASSERT_EQUAL_INT(5, shot.impact);
+    shot_log_begin(&shot, 1.0f, 10.0f, 0.1f);
+    TEST_ASSERT_EQUAL_INT(-1, shot.impact);
+    shot_log_record(&shot, (b3Vec3){0.0f, 1.0f, 0.0f}, (b3Vec3){5.0f, 10.0f, 0.0f});
+    shot_log_clear(&shot);
+    TEST_ASSERT_EQUAL_INT(-1, shot.impact);
+}

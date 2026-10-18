@@ -1,3 +1,4 @@
+#include "world/shot_log.h"
 #include "world/trebuchet.h"
 #include "unity.h"
 
@@ -387,5 +388,34 @@ void test_trebuchet_throttle_ignored_until_legs_stowed(void) {
     TEST_ASSERT_FLOAT_WITHIN(0.05f, z0, b3Body_GetPosition(t.chassis).z);
     treb_sim(&p, &t, &go, 3.0f);
     TEST_ASSERT_GREATER_THAN_FLOAT(z0 + 3.0f, b3Body_GetPosition(t.chassis).z);
+    physics_shutdown(&p);
+}
+
+static ShotLog s_shot; /* large; keep it off the stack */
+
+void test_trebuchet_shot_log_marks_ground_impact(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 600.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 157.0f));
+    treb_sim(&p, &t, &brace, 0.5f);
+    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
+    for (int i = 0; i < 900; ++i) {
+        treb_step(&p, &t, &brace);
+        if (t.just_released) {
+            shot_log_begin(&s_shot, t.stone_mass, 9.81f, PHYSICS_DT);
+        }
+        if (t.stone_in_flight) {
+            shot_log_record(&s_shot, b3Body_GetPosition(t.stone), b3Body_GetLinearVelocity(t.stone));
+        }
+    }
+    TEST_ASSERT_GREATER_THAN_INT(30, s_shot.impact); /* not at release: well into the flight */
+    const ShotSample *hit = &s_shot.samples[s_shot.impact];
+    TEST_ASSERT_FLOAT_WITHIN(1.0f, 0.0f, hit->pos.y); /* on the flat ground */
+    for (int i = 1; i < s_shot.impact; ++i) {
+        TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, s_shot.samples[i].pos.y);
+    }
     physics_shutdown(&p);
 }

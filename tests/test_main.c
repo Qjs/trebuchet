@@ -30,6 +30,7 @@ void test_trebuchet_predicted_velocity_matches_geometry(void);
 void test_trebuchet_legs_deploy_and_stow(void);
 void test_trebuchet_fire_waits_for_planted_legs(void);
 void test_trebuchet_throttle_ignored_until_legs_stowed(void);
+void test_trebuchet_shot_log_marks_ground_impact(void);
 void test_castle_stands_on_its_own(void);
 void test_castle_tilted_block_reports_toppled(void);
 void test_castle_dropped_block_reports_toppled(void);
@@ -71,6 +72,7 @@ void test_shot_log_sample_kinematics_and_energy(void);
 void test_shot_log_ignores_samples_after_end(void);
 void test_shot_log_stops_at_capacity(void);
 void test_shot_log_clear_empties_and_stops(void);
+void test_shot_log_marks_first_impact(void);
 void test_island_map_uv_hits_texel_centers(void);
 /* test_cargo.c */
 void test_cargo_respects_capacity(void);
@@ -110,6 +112,7 @@ int main(void) {
     RUN_TEST(test_trebuchet_legs_deploy_and_stow);
     RUN_TEST(test_trebuchet_fire_waits_for_planted_legs);
     RUN_TEST(test_trebuchet_throttle_ignored_until_legs_stowed);
+    RUN_TEST(test_trebuchet_shot_log_marks_ground_impact);
     RUN_TEST(test_castle_stands_on_its_own);
     RUN_TEST(test_castle_tilted_block_reports_toppled);
     RUN_TEST(test_castle_dropped_block_reports_toppled);
@@ -150,6 +153,7 @@ int main(void) {
     RUN_TEST(test_shot_log_ignores_samples_after_end);
     RUN_TEST(test_shot_log_stops_at_capacity);
     RUN_TEST(test_shot_log_clear_empties_and_stops);
+    RUN_TEST(test_shot_log_marks_first_impact);
     RUN_TEST(test_island_map_uv_hits_texel_centers);
     RUN_TEST(test_cargo_respects_capacity);
     RUN_TEST(test_cargo_capacity_is_clamped);

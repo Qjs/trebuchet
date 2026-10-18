@@ -303,6 +303,11 @@ static void cargo_card(const Bar &b, const Cargo *c, ImVec2 lo, ImVec2 hi) {
     }
 }
 
+/* Compass heading in degrees from a trebuchet_yaw: 0 = north (-z, the minimap's top), 90 = east (+x). */
+static float compass_deg(float yaw) {
+    return fmodf(atan2f(sinf(yaw), -cosf(yaw)) * (180.0f / B3_PI) + 360.0f, 360.0f);
+}
+
 /* Heading tape: 0 = north (-z, the minimap's top), 90 = east (+x). Shows the rig's own heading only. */
 static void heading_tape(const Bar &b, ImVec2 lo, float width, float heading_deg) {
     const float s = b.s;
@@ -362,7 +367,7 @@ static void aim_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
     const float inner = hi.x - 10.0f * s - o.x;
     char buf[16];
 
-    const float heading = fmodf(atan2f(sinf(m->treb_yaw), -cosf(m->treb_yaw)) * (180.0f / B3_PI) + 360.0f, 360.0f);
+    const float heading = compass_deg(m->treb_yaw);
     const float num_w = 52.0f * s;
     heading_tape(b, o, inner - num_w, heading);
     snprintf(buf, sizeof buf, "%03.0f\xc2\xb0", static_cast<double>(heading));
@@ -422,7 +427,22 @@ static void shot_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
     const float s = b.s;
     ImVec2 o = card(b, lo, hi, "SHOT");
     const float right = hi.x - 10.0f * s;
-    char buf[32];
+    char buf[64];
+    if (m->shot && m->shot->count > 0) {
+        /* Settings behind the ghost arc, right-aligned in the title row. */
+        const ShotLaunch &l = m->shot->launch;
+        snprintf(buf, sizeof buf, "%.0f\xc2\xb0  %.0f kg  %.0f%%  %03.0f\xc2\xb0", static_cast<double>(l.elevation_deg),
+                 static_cast<double>(l.mass), static_cast<double>(l.power * 100.0f),
+                 static_cast<double>(compass_deg(l.yaw)));
+        const float ts = b.f * 0.78f;
+        const float vw = text_w(s_font_mono, ts, buf);
+        const float lw = text_w(s_font_title, ts, "LAST ");
+        const float x0 = right - vw - lw;
+        if (x0 > lo.x + 10.0f * s + text_w(s_font_title, ts, "SHOT") + 16.0f * s) {
+            put(b, s_font_title, ts, ImVec2(x0, lo.y + 6.0f * s), COL_DIM, "LAST ");
+            put(b, s_font_mono, ts, ImVec2(right, lo.y + 6.0f * s), COL_TEXT, buf, 1.0f);
+        }
+    }
     const bool aiming = m->state == MATCH_AIMING || m->state == MATCH_FIRING;
     if (m->state == MATCH_AIMING && m->selected_mass > 0.0f) {
         const double v = static_cast<double>(m->predicted_speed);
