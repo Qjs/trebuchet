@@ -419,3 +419,71 @@ void test_trebuchet_shot_log_marks_ground_impact(void) {
     }
     physics_shutdown(&p);
 }
+
+static void treb_setup_spec(Physics *p, Trebuchet *t, const TrebuchetSpec *spec) {
+    physics_init(p);
+    TEST_ASSERT_TRUE(physics_create_flat_ground(p, 600.0f));
+    trebuchet_build(t, p, spec, (b3Vec3){0.0f, 1.3f, 0.0f}, 0.0f, -20.0f);
+}
+
+void test_trebuchet_spec_wheel_track(void) {
+    Physics p;
+    Trebuchet t;
+    TrebuchetSpec spec = trebuchet_default_spec();
+    spec.wheel_x = 2.3f;
+    treb_setup_spec(&p, &t, &spec);
+    b3Vec3 local = b3InvTransformPoint(b3Body_GetTransform(t.chassis), b3Body_GetPosition(t.wheels[0]));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.3f, local.x);
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_spec_counterweight_mass(void) {
+    Physics p;
+    Trebuchet t;
+    TrebuchetSpec spec = trebuchet_default_spec();
+    treb_setup_spec(&p, &t, &spec);
+    float base = b3Body_GetMass(t.arm);
+    physics_shutdown(&p);
+    spec.counterweight_half = 0.7f;
+    treb_setup_spec(&p, &t, &spec);
+    /* Arm density is 100 kg/m^3: the cube grows from 1.0 m to 1.4 m on a side. */
+    TEST_ASSERT_FLOAT_WITHIN(2.0f, base + 100.0f * (1.4f * 1.4f * 1.4f - 1.0f), b3Body_GetMass(t.arm));
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_spec_extra_chassis_mass(void) {
+    Physics p;
+    Trebuchet t;
+    TrebuchetSpec spec = trebuchet_default_spec();
+    treb_setup_spec(&p, &t, &spec);
+    float base = b3Body_GetMass(t.chassis);
+    int parts = t.part_count;
+    physics_shutdown(&p);
+    spec.extra_chassis_mass = 300.0f;
+    treb_setup_spec(&p, &t, &spec);
+    TEST_ASSERT_FLOAT_WITHIN(1.0f, base + 300.0f, b3Body_GetMass(t.chassis));
+    TEST_ASSERT_EQUAL_INT(parts + 1, t.part_count); /* the rack is drawn */
+    physics_shutdown(&p);
+}
+
+static float drive_distance(const TrebuchetSpec *spec, float seconds) {
+    Physics p;
+    Trebuchet t;
+    treb_setup_spec(&p, &t, spec);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    float z0 = b3Body_GetPosition(t.chassis).z;
+    TrebuchetInput go = {.throttle = 1.0f};
+    treb_sim(&p, &t, &go, seconds);
+    float d = b3Body_GetPosition(t.chassis).z - z0;
+    physics_shutdown(&p);
+    return d;
+}
+
+void test_trebuchet_spec_gearing_faster(void) {
+    TrebuchetSpec spec = trebuchet_default_spec();
+    float base = drive_distance(&spec, 6.0f);
+    spec.max_wheel_speed *= 1.3f;
+    spec.drive_torque *= 0.75f;
+    TEST_ASSERT_GREATER_THAN_FLOAT(base * 1.1f, drive_distance(&spec, 6.0f));
+}

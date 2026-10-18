@@ -23,6 +23,13 @@ typedef struct TrebuchetSpec {
     float stone_density; /* kg/m^3 */
     int cargo_capacity;  /* stones the cargo holds */
     float pickup_radius; /* m, stone pickup range */
+    float counterweight_half; /* m, counterweight cube half extent (arm density) */
+    float drive_torque;       /* N*m per rear wheel */
+    float max_wheel_speed;    /* rad/s */
+    float wheel_x;            /* m, wheel mount distance from the centerline */
+    float wheel_friction;
+    float max_steer;          /* rad, front wheel steering limit */
+    float extra_chassis_mass; /* kg, a rack box on the rear deck when > 0 */
 } TrebuchetSpec;
 
 typedef struct TrebuchetInput {

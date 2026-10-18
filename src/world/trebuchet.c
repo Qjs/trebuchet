@@ -14,7 +14,6 @@ static const b3Vec3 PIVOT = {0.0f, 4.2f, 0.0f};
 
 static const float WHEEL_RADIUS = 0.8f;
 static const float WHEEL_WIDTH = 0.4f;
-static const float WHEEL_X = 1.8f;
 static const float WHEEL_Y = TREB_WHEEL_MOUNT_Y;
 static const float WHEEL_Z = 1.8f;
 static const float WHEEL_DENSITY = 500.0f;
@@ -23,13 +22,9 @@ static const float WHEEL_DENSITY = 500.0f;
  * chassis load therefore changes static sag: at 3 Hz the ~392 kg wheels gave k ~139 kN/m and
  * ~0.256 m sag (bottomed on the 0.25 m limit). 5 Hz gives roughly 0.09 m. */
 static const float SUSPENSION_HZ = 5.0f;
-static const float WHEEL_FRICTION = 1.2f;
 
 /* ---- Drive ---- */
-static const float MAX_WHEEL_SPEED = 8.0f; /* rad/s */
-static const float DRIVE_TORQUE = 30000.0f;
 static const float BRAKE_TORQUE = 60000.0f;
-static const float MAX_STEER = TREB_DEG(30.0f);
 static const float STEER_TORQUE = 20000.0f;
 static const float YAW_NUDGE_RATE = 0.4f; /* rad/s */
 
@@ -42,7 +37,6 @@ static const float ARM_HOLD_GAIN = 4.0f;
 static const float ARM_COCKED_TOLERANCE = 0.03f;
 static const float THROW_FRACTION = 0.75f;
 static const float ARM_EFFICIENCY = 0.85f; /* share of motor work reaching arm + stone; fitted (preview test) */
-static const float CW_HALF = 0.5f;         /* counterweight cube half extent, m (matches trebuchet_build) */
 
 /* ---- Outrigger legs (visual only; the wheel brake holds the rig) ----
  * Each leg hinges about chassis x just off an end face and swings from pointing straight up
@@ -53,6 +47,9 @@ static const float LEG_LENGTH = 1.2f;
 static const b3Vec3 LEG_HALF = {0.1f, 0.6f, 0.1f}; /* y half = LEG_LENGTH / 2 */
 static const b3Vec3 FOOT_HALF = {0.3f, 0.06f, 0.3f};
 static const float LEG_PLANTED_ANGLE = TREB_DEG(145.0f); /* from +y toward the outward end */
+
+static const b3Vec3 RACK_HALF = {1.2f, 0.15f, 0.5f};
+static const b3Vec3 RACK_OFFSET = {0.0f, 0.45f, -1.7f};
 
 static const float STONE_LIFETIME = 8.0f;
 static const int TREB_GROUP = -1; /* rig parts never collide with each other */
@@ -129,6 +126,13 @@ TrebuchetSpec trebuchet_default_spec(void) {
         .cargo_capacity = 3,
         .pickup_radius = 6.0f,
         .stone_density = 2400.0f,
+        .counterweight_half = 0.5f,
+        .drive_torque = 30000.0f,
+        .max_wheel_speed = 8.0f,
+        .wheel_x = 1.8f,
+        .wheel_friction = 1.2f,
+        .max_steer = TREB_DEG(30.0f),
+        .extra_chassis_mass = 0.0f,
     };
 }
 
@@ -150,6 +154,10 @@ void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3
     add_box_part(t, t->chassis, UPRIGHT_HALF, (b3Vec3){UPRIGHT_X, UPRIGHT_Y, 0.0f}, FRAME_DENSITY);
     add_box_part(t, t->chassis, UPRIGHT_HALF, (b3Vec3){-UPRIGHT_X, UPRIGHT_Y, 0.0f}, FRAME_DENSITY);
     add_box_part(t, t->chassis, (b3Vec3){UPRIGHT_X + 0.15f, 0.12f, 0.12f}, PIVOT, FRAME_DENSITY);
+    if (spec->extra_chassis_mass > 0.0f) {
+        float volume = 8.0f * RACK_HALF.x * RACK_HALF.y * RACK_HALF.z;
+        add_box_part(t, t->chassis, RACK_HALF, RACK_OFFSET, spec->extra_chassis_mass / volume);
+    }
 
     /* Wheels: cylinder hull built along y, rotated so its axis is the body's local z (axle). */
     b3HullData *cyl = b3CreateCylinder(WHEEL_WIDTH, WHEEL_RADIUS, -0.5f * WHEEL_WIDTH, 16);
@@ -160,10 +168,10 @@ void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3
         float sx = (i & 1) ? -1.0f : 1.0f;
         bool front = i < 2;
         float sz = front ? 1.0f : -1.0f;
-        b3Vec3 mount = {sx * WHEEL_X, WHEEL_Y, sz * WHEEL_Z};
+        b3Vec3 mount = {sx * spec->wheel_x, WHEEL_Y, sz * WHEEL_Z};
 
         b3BodyId wheel = make_body(t->world, b3TransformPoint(cx, mount), wheel_q);
-        b3ShapeDef sd = part_shape_def(WHEEL_DENSITY, WHEEL_FRICTION);
+        b3ShapeDef sd = part_shape_def(WHEEL_DENSITY, spec->wheel_friction);
         b3CreateTransformedHullShape(wheel, &sd, cyl, cyl_local, (b3Vec3){1.0f, 1.0f, 1.0f});
         push_part(t, wheel, TREB_PART_WHEEL, cyl_local, wheel_half);
 
@@ -179,7 +187,7 @@ void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3
         jd.lowerSuspensionLimit = -TREB_SUSPENSION_TRAVEL;
         jd.upperSuspensionLimit = TREB_SUSPENSION_TRAVEL;
         jd.enableSpinMotor = true;
-        jd.maxSpinTorque = front ? 0.0f : DRIVE_TORQUE;
+        jd.maxSpinTorque = front ? 0.0f : spec->drive_torque;
         jd.spinSpeed = 0.0f;
         jd.enableSteering = front;
         jd.steeringHertz = 5.0f;
@@ -187,8 +195,8 @@ void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3
         jd.maxSteeringTorque = STEER_TORQUE;
         jd.targetSteeringAngle = 0.0f;
         jd.enableSteeringLimit = front;
-        jd.lowerSteeringLimit = -MAX_STEER;
-        jd.upperSteeringLimit = MAX_STEER;
+        jd.lowerSteeringLimit = -spec->max_steer;
+        jd.upperSteeringLimit = spec->max_steer;
 
         t->wheels[i] = wheel;
         t->wheel_joints[i] = b3CreateWheelJoint(t->world, &jd);
@@ -201,7 +209,8 @@ void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3
     t->arm = make_body(t->world, b3TransformPoint(cx, PIVOT), aq);
     add_box_part(t, t->arm, (b3Vec3){ARM_HALF_WIDTH, ARM_HALF_WIDTH, 0.5f * L},
                  (b3Vec3){0.0f, 0.0f, -0.25f * L}, ARM_DENSITY);
-    add_box_part(t, t->arm, (b3Vec3){CW_HALF, CW_HALF, CW_HALF}, (b3Vec3){0.0f, 0.0f, 0.25f * L}, ARM_DENSITY);
+    float cw = spec->counterweight_half;
+    add_box_part(t, t->arm, (b3Vec3){cw, cw, cw}, (b3Vec3){0.0f, 0.0f, 0.25f * L}, ARM_DENSITY);
 
     b3RevoluteJointDef rd = b3DefaultRevoluteJointDef();
     rd.base.bodyIdA = t->chassis;
@@ -262,11 +271,11 @@ void trebuchet_apply_input(Trebuchet *t, const TrebuchetInput *in, float dt) {
             b3WheelJoint_SetMaxSpinTorque(j, 0.0f);
         } else {
             /* Positive spin about the axle (+x) rolls the vehicle toward +z. */
-            b3WheelJoint_SetSpinMotorSpeed(j, throttle * MAX_WHEEL_SPEED);
-            b3WheelJoint_SetMaxSpinTorque(j, DRIVE_TORQUE);
+            b3WheelJoint_SetSpinMotorSpeed(j, throttle * t->spec.max_wheel_speed);
+            b3WheelJoint_SetMaxSpinTorque(j, t->spec.drive_torque);
         }
         if (front) {
-            b3WheelJoint_SetTargetSteeringAngle(j, locked ? 0.0f : steer * MAX_STEER);
+            b3WheelJoint_SetTargetSteeringAngle(j, locked ? 0.0f : steer * t->spec.max_steer);
         }
     }
     if (in->brace && in->aim_yaw_nudge != 0.0f) {
@@ -420,9 +429,9 @@ b3Vec3 trebuchet_predict_release_point(const Trebuchet *t) {
 
 /* Arm mass properties from the two box parts built in trebuchet_build: beam centered at -0.25L,
  * counterweight cube at +0.25L. com_z is the center-of-mass offset toward the counterweight. */
-static void arm_mass_props(float L, float *mass, float *com_z, float *pivot_inertia) {
+static void arm_mass_props(float L, float cw_half, float *mass, float *com_z, float *pivot_inertia) {
     float w = 2.0f * ARM_HALF_WIDTH;
-    float s = 2.0f * CW_HALF;
+    float s = 2.0f * cw_half;
     float m_beam = ARM_DENSITY * w * w * L;
     float m_cw = ARM_DENSITY * s * s * s;
     float z_beam = -0.25f * L;
@@ -441,7 +450,7 @@ static float predict_release_speed(const Trebuchet *t, float mass, float power) 
     float arm_mass = 0.0f;
     float com = 0.0f;
     float inertia = 0.0f;
-    arm_mass_props(t->spec.arm_length, &arm_mass, &com, &inertia);
+    arm_mass_props(t->spec.arm_length, t->spec.counterweight_half, &arm_mass, &com, &inertia);
     float g = -b3World_GetGravity(t->world).y;
     float lift = sinf(t->release_angle) - sinf(TREB_ARM_REST);
     float e = ARM_EFFICIENCY * t->spec.motor_torque * (t->release_angle - TREB_ARM_REST) +
