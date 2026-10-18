@@ -89,9 +89,13 @@ static void status_window(const HudModel *m) {
                 ImGui::TextDisabled("No stones: drive and collect (E)");
             }
             ImGui::Text("Elevation: %.0f deg (W/S)", static_cast<double>(m->elevation_deg));
-            ImGui::ProgressBar(m->power, ImVec2(180.0f, 0.0f), m->state == MATCH_FIRING ? "Firing" : (m->charging ? "Power" : "Hold LMB"));
+            const char *bar = m->state == MATCH_FIRING ? "Firing"
+                              : m->charging              ? "Power"
+                              : m->legs_planted          ? "Hold Space"
+                                                         : "Bracing...";
+            ImGui::ProgressBar(m->power, ImVec2(180.0f, 0.0f), bar);
         } else if (m->state == MATCH_DRIVING) {
-            ImGui::TextDisabled("WASD drive, Space brace");
+            ImGui::TextDisabled("WASD drive, X brace");
         }
         if (m->state == MATCH_DRIVING || m->state == MATCH_AIMING) {
             ImGui::TextDisabled("R: restart island");

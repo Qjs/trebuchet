@@ -210,7 +210,7 @@ static void update_world(App *a, float dt) {
         a->nearest_stone = scatter_nearest_stone(&a->scatter, chassis, a->treb.spec.pickup_radius);
     }
 
-    mi.brace_toggled = steerable && in->space_pressed;
+    mi.brace_toggled = steerable && in->x_pressed;
     bool next_driving = steerable && ((s == MATCH_DRIVING) != mi.brace_toggled);
     bool next_aiming = s == MATCH_AIMING ? !mi.brace_toggled : (s == MATCH_DRIVING && mi.brace_toggled);
 
@@ -232,7 +232,8 @@ static void update_world(App *a, float dt) {
                 cargo_cycle(&a->cargo);
             }
         }
-        if (in->lmb_down && (a->charging || a->treb.stone_loaded)) {
+        bool fire_held = in->space_down || in->lmb_down;
+        if (fire_held && (a->charging || (a->treb.stone_loaded && trebuchet_legs_planted(&a->treb)))) {
             a->charging = true;
             a->power = fminf(a->power + dt / POWER_CHARGE_SECONDS, 1.0f);
         } else if (a->charging) {
@@ -382,6 +383,7 @@ static HudModel hud_model(const App *a, const float *view_proj) {
         .distance_m = sqrtf(dx * dx + dz * dz),
         .power = a->power,
         .charging = a->charging,
+        .legs_planted = trebuchet_legs_planted(&a->treb),
         .elevation_deg = 90.0f - a->treb.release_angle * (180.0f / B3_PI),
         .island = &a->island,
         .minimap_tex = a->minimap_tex,

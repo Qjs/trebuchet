@@ -44,6 +44,16 @@ static const float THROW_FRACTION = 0.75f;
 static const float ARM_EFFICIENCY = 0.85f; /* share of motor work reaching arm + stone; fitted (preview test) */
 static const float CW_HALF = 0.5f;         /* counterweight cube half extent, m (matches trebuchet_build) */
 
+/* ---- Outrigger legs (visual only; the wheel brake holds the rig) ----
+ * Each leg hinges about chassis x just off an end face and swings from pointing straight up
+ * (stowed) out and down to LEG_PLANTED_ANGLE, where its foot pad sits at wheel-bottom height. */
+static const float LEG_HINGE_X = 1.2f;
+static const float LEG_HINGE_Z = 2.6f;
+static const float LEG_LENGTH = 1.2f;
+static const b3Vec3 LEG_HALF = {0.1f, 0.6f, 0.1f}; /* y half = LEG_LENGTH / 2 */
+static const b3Vec3 FOOT_HALF = {0.3f, 0.06f, 0.3f};
+static const float LEG_PLANTED_ANGLE = TREB_DEG(145.0f); /* from +y toward the outward end */
+
 static const float STONE_LIFETIME = 8.0f;
 static const int TREB_GROUP = -1; /* rig parts never collide with each other */
 
@@ -93,6 +103,22 @@ static void add_box_part(Trebuchet *t, b3BodyId body, b3Vec3 half, b3Vec3 offset
     b3Transform local = {offset, b3Quat_identity};
     b3CreateTransformedHullShape(body, &sd, &box.base, local, (b3Vec3){1.0f, 1.0f, 1.0f});
     push_part(t, body, TREB_PART_BOX, local, half);
+}
+
+/* Legs 0,1 front (+z), 2,3 rear; odd legs on -x. Smoothstep eases both deploy and stow. */
+static void pose_legs(Trebuchet *t) {
+    float u = t->leg_deploy;
+    float phi = LEG_PLANTED_ANGLE * u * u * (3.0f - 2.0f * u);
+    for (int i = 0; i < 4; ++i) {
+        float sx = (i & 1) ? -1.0f : 1.0f;
+        float sz = i < 2 ? 1.0f : -1.0f;
+        b3Vec3 hinge = {sx * LEG_HINGE_X, 0.0f, sz * LEG_HINGE_Z};
+        b3Vec3 dir = {0.0f, cosf(phi), sz * sinf(phi)};
+        b3Quat q = b3MakeQuatFromAxisAngle(b3Vec3_axisX, sz * phi); /* local +y -> dir */
+        t->parts[t->leg_part + i].local = (b3Transform){b3MulAdd(hinge, 0.5f * LEG_LENGTH, dir), q};
+        t->parts[t->leg_part + 4 + i].local =
+            (b3Transform){b3MulAdd(hinge, LEG_LENGTH, dir), b3Quat_identity}; /* swivel foot stays level */
+    }
 }
 
 TrebuchetSpec trebuchet_default_spec(void) {
@@ -189,6 +215,12 @@ void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3
     rd.maxMotorTorque = spec->motor_torque;
     rd.motorSpeed = 0.0f;
     t->arm_joint = b3CreateRevoluteJoint(t->world, &rd);
+
+    t->leg_part = t->part_count;
+    for (int i = 0; i < 8; ++i) {
+        push_part(t, t->chassis, TREB_PART_BOX, b3Transform_identity, i < 4 ? LEG_HALF : FOOT_HALF);
+    }
+    pose_legs(t);
 }
 
 static void rotate_body_about(b3BodyId body, b3Vec3 pivot, b3Quat r) {
@@ -213,12 +245,16 @@ static void rotate_rig(Trebuchet *t, float dyaw) {
 
 void trebuchet_apply_input(Trebuchet *t, const TrebuchetInput *in, float dt) {
     t->braced = in->brace;
+    float step = dt / TREB_LEG_DEPLOY_SECONDS;
+    t->leg_deploy = clampf(t->leg_deploy + (in->brace ? step : -step), 0.0f, 1.0f);
+    pose_legs(t);
+    bool locked = in->brace || t->leg_deploy > 0.0f; /* no driving until the legs are stowed */
     float throttle = clampf(in->throttle, -1.0f, 1.0f);
     float steer = clampf(in->steer, -1.0f, 1.0f);
     for (int i = 0; i < 4; ++i) {
         b3JointId j = t->wheel_joints[i];
         bool front = i < 2;
-        if (in->brace) {
+        if (locked) {
             b3WheelJoint_SetSpinMotorSpeed(j, 0.0f);
             b3WheelJoint_SetMaxSpinTorque(j, BRAKE_TORQUE);
         } else if (front) {
@@ -230,7 +266,7 @@ void trebuchet_apply_input(Trebuchet *t, const TrebuchetInput *in, float dt) {
             b3WheelJoint_SetMaxSpinTorque(j, DRIVE_TORQUE);
         }
         if (front) {
-            b3WheelJoint_SetTargetSteeringAngle(j, in->brace ? 0.0f : steer * MAX_STEER);
+            b3WheelJoint_SetTargetSteeringAngle(j, locked ? 0.0f : steer * MAX_STEER);
         }
     }
     if (in->brace && in->aim_yaw_nudge != 0.0f) {
@@ -347,7 +383,7 @@ bool trebuchet_unload_stone(Trebuchet *t) {
 }
 
 bool trebuchet_fire(Trebuchet *t, float power) {
-    if (!t->stone_loaded || t->arm_state != ARM_COCKED) {
+    if (!t->stone_loaded || t->arm_state != ARM_COCKED || !trebuchet_legs_planted(t)) {
         return false;
     }
     float pw = clampf(power, 0.2f, 1.0f);
@@ -355,6 +391,10 @@ bool trebuchet_fire(Trebuchet *t, float power) {
     b3RevoluteJoint_SetMaxMotorTorque(t->arm_joint, t->spec.motor_torque);
     b3RevoluteJoint_SetMotorSpeed(t->arm_joint, pw * t->spec.max_arm_speed);
     return true;
+}
+
+bool trebuchet_legs_planted(const Trebuchet *t) {
+    return t->leg_deploy >= 1.0f;
 }
 
 float trebuchet_arm_angle(const Trebuchet *t) {

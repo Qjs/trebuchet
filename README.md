@@ -36,8 +36,8 @@ cmake --build build-web -j
 |-------|---------|--------|
 | W/S | throttle | launch elevation (W raises the arc) |
 | A/D | steer | rotate rig |
-| Space | brace -> aim | unbrace -> drive |
-| LMB hold/release | - | charge / fire |
+| X | brace (legs down) -> aim | unbrace (legs up) -> drive |
+| Space (or LMB) hold/release | - | charge / fire |
 | RMB drag, wheel | orbit, zoom | orbit, zoom |
 | E | pick up nearby stone | pick up nearby stone |
 | Q | - | next stone in cargo |

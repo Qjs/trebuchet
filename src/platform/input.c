@@ -1,7 +1,7 @@
 #include "platform/input.h"
 
 void input_begin_frame(InputState *in) {
-    in->space_pressed = false;
+    in->x_pressed = false;
     in->r_pressed = false;
     in->q_pressed = false;
     in->e_pressed = false;
@@ -26,7 +26,10 @@ static void handle_key(InputState *in, SDL_Scancode sc, bool down, bool repeat) 
         in->key_d = down;
         break;
     case SDL_SCANCODE_SPACE:
-        in->space_pressed |= down && !repeat;
+        in->space_down = down;
+        break;
+    case SDL_SCANCODE_X:
+        in->x_pressed |= down && !repeat;
         break;
     case SDL_SCANCODE_R:
         in->r_pressed |= down && !repeat;

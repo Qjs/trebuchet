@@ -324,3 +324,68 @@ void test_trebuchet_resting_on_seabed_is_sunk(void) {
 void test_trebuchet_on_dry_ground_is_not_sunk(void) {
     TEST_ASSERT_FALSE(sunk_after_settle(0.0f, -1.0f));
 }
+
+/* World y of the bottom of foot pad i (parts leg_part + 4 + i). */
+static float foot_bottom_y(const Trebuchet *t, int i) {
+    const TrebPart *pad = &t->parts[t->leg_part + 4 + i];
+    b3Vec3 c = b3TransformPoint(b3Body_GetTransform(t->chassis), pad->local.p);
+    return c.y - pad->half.y;
+}
+
+void test_trebuchet_legs_deploy_and_stow(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, t.leg_deploy);
+    TEST_ASSERT_GREATER_THAN_FLOAT(1.0f, foot_bottom_y(&t, 0)); /* stowed legs point up */
+
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 0.5f * TREB_LEG_DEPLOY_SECONDS);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.5f, t.leg_deploy);
+    TEST_ASSERT_FALSE(trebuchet_legs_planted(&t));
+    treb_sim(&p, &t, &brace, 0.6f * TREB_LEG_DEPLOY_SECONDS);
+    TEST_ASSERT_TRUE(trebuchet_legs_planted(&t));
+    for (int i = 0; i < 4; ++i) {
+        TEST_ASSERT_FLOAT_WITHIN(0.15f, 0.0f, foot_bottom_y(&t, i)); /* feet on the ground */
+    }
+
+    treb_sim(&p, &t, &idle, 0.5f * TREB_LEG_DEPLOY_SECONDS);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.5f, t.leg_deploy);
+    treb_sim(&p, &t, &idle, 0.6f * TREB_LEG_DEPLOY_SECONDS);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, t.leg_deploy);
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_fire_waits_for_planted_legs(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, 150.0f));
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 0.5f * TREB_LEG_DEPLOY_SECONDS);
+    TEST_ASSERT_FALSE(trebuchet_fire(&t, 1.0f));
+    TEST_ASSERT_EQUAL_INT(ARM_COCKED, t.arm_state);
+    treb_sim(&p, &t, &brace, 0.6f * TREB_LEG_DEPLOY_SECONDS);
+    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
+    physics_shutdown(&p);
+}
+
+void test_trebuchet_throttle_ignored_until_legs_stowed(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 200.0f);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    float z0 = b3Body_GetPosition(t.chassis).z;
+    TrebuchetInput go = {.throttle = 1.0f};
+    treb_sim(&p, &t, &go, 0.9f * TREB_LEG_DEPLOY_SECONDS);
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, t.leg_deploy);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, z0, b3Body_GetPosition(t.chassis).z);
+    treb_sim(&p, &t, &go, 3.0f);
+    TEST_ASSERT_GREATER_THAN_FLOAT(z0 + 3.0f, b3Body_GetPosition(t.chassis).z);
+    physics_shutdown(&p);
+}

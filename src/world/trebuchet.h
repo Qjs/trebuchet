@@ -5,7 +5,7 @@
 
 #include <stdbool.h>
 
-#define TREB_MAX_PARTS 16
+#define TREB_MAX_PARTS 24
 #define TREB_DEG(d) ((d) * (B3_PI / 180.0f))
 #define TREB_ARM_REST TREB_DEG(-30.0f)
 #define TREB_RELEASE_MIN TREB_DEG(15.0f)
@@ -13,6 +13,7 @@
 #define TREB_WHEEL_MOUNT_Y (-0.3f)        /* chassis-local y of each wheel joint anchor, m */
 #define TREB_SUNK_MARGIN 0.5f             /* chassis is sunk this far above kill_y: a rig on the seabed rests ~1 m above it */
 #define TREB_SUSPENSION_TRAVEL 0.25f      /* suspension limits are +/- this about the mount, m */
+#define TREB_LEG_DEPLOY_SECONDS 0.6f      /* outrigger legs swing fully down (or up) in this time */
 
 /* Tunables. Milestone 2 upgrades modify this struct. */
 typedef struct TrebuchetSpec {
@@ -27,7 +28,7 @@ typedef struct TrebuchetSpec {
 typedef struct TrebuchetInput {
     float throttle;      /* -1..1, ignored while braced */
     float steer;         /* -1..1, >0 turns left (+X when facing +Z) */
-    bool brace;          /* lock wheels for aiming/firing */
+    bool brace;          /* lock wheels and deploy the outrigger legs */
     float aim_yaw_nudge; /* -1..1, rotates the braced rig, >0 turns left */
 } TrebuchetInput;
 
@@ -55,6 +56,8 @@ typedef struct Trebuchet {
     b3JointId stone_weld;
     TrebPart parts[TREB_MAX_PARTS];
     int part_count;
+    int leg_part;     /* first of 8 visual-only leg parts: 4 legs, then 4 foot pads */
+    float leg_deploy; /* 0 stowed .. 1 planted; wheels stay locked while > 0 */
     ArmState arm_state;
     float release_angle; /* arm joint angle at which the stone lets go */
     bool braced;
@@ -83,7 +86,9 @@ float trebuchet_stone_radius(const TrebuchetSpec *spec, float mass);
 bool trebuchet_load_stone(Trebuchet *t, float mass);
 /* Removes a loaded stone while the arm is cocked. */
 bool trebuchet_unload_stone(Trebuchet *t);
+/* False unless a stone is loaded, the arm is cocked and the legs are planted. */
 bool trebuchet_fire(Trebuchet *t, float power);
+bool trebuchet_legs_planted(const Trebuchet *t);
 
 float trebuchet_arm_angle(const Trebuchet *t);
 float trebuchet_yaw(const Trebuchet *t);
