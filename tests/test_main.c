@@ -99,6 +99,9 @@ void test_scatter_is_deterministic(void);
 void test_scatter_stones_respect_rules(void);
 void test_scatter_nearest_stone_and_remove(void);
 void test_scatter_tree_trunk_blocks_trebuchet(void);
+void test_scatter_caches_respect_rules(void);
+void test_scatter_caches_leave_stones_unchanged(void);
+void test_scatter_nearest_cache_and_remove(void);
 /* @@DECLS@@ */
 
 int main(void) {
@@ -192,6 +195,9 @@ int main(void) {
     RUN_TEST(test_scatter_stones_respect_rules);
     RUN_TEST(test_scatter_nearest_stone_and_remove);
     RUN_TEST(test_scatter_tree_trunk_blocks_trebuchet);
+    RUN_TEST(test_scatter_caches_respect_rules);
+    RUN_TEST(test_scatter_caches_leave_stones_unchanged);
+    RUN_TEST(test_scatter_nearest_cache_and_remove);
     /* @@RUNS@@ */
     return UNITY_END();
 }

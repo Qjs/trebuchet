@@ -1,6 +1,7 @@
 #include "world/scatter.h"
 
 #include "core/rng.h"
+#include "world/run_tuning.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -10,6 +11,8 @@ static const int STONE_TARGET = 14;
 static const int STONE_ATTEMPTS = 4000;
 static const int TREE_TARGET = 80;
 static const int TREE_ATTEMPTS = 6000;
+static const uint64_t CACHE_SALT = 0xCAC4E5ull;
+static const int CACHE_ATTEMPTS = 4000;
 
 static float slope_at(const Island *is, int ix, int iz) {
     static const int OFFS[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -33,6 +36,15 @@ static float hdist(b3Vec3 a, b3Vec3 b) {
 
 static float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/* Horizontal distance from p to the segment a-b. */
+static float segment_hdist(b3Vec3 p, b3Vec3 a, b3Vec3 b) {
+    float dx = b.x - a.x;
+    float dz = b.z - a.z;
+    float len2 = dx * dx + dz * dz;
+    float t = len2 > 0.0f ? clampf(((p.x - a.x) * dx + (p.z - a.z) * dz) / len2, 0.0f, 1.0f) : 0.0f;
+    return hypotf(p.x - (a.x + t * dx), p.z - (a.z + t * dz));
 }
 
 /* BFS over walkable land from the grid point nearest the spawn. Caller frees. */
@@ -143,6 +155,36 @@ bool scatter_generate(const Island *is, const Placement *pl, uint32_t seed, Scat
         }
     }
 
+    /* Caches last, from their own stream, so stone and tree layouts do not depend on them. */
+    Rng crng;
+    rng_seed(&crng, (uint64_t)seed ^ CACHE_SALT);
+    int target = RUN_CACHE_COUNT < SCATTER_MAX_CACHES ? RUN_CACHE_COUNT : SCATTER_MAX_CACHES;
+    for (int a = 0; a < CACHE_ATTEMPTS && out->cache_count < target; ++a) {
+        int ix;
+        int iz;
+        b3Vec3 p = random_point(is, &crng, &ix, &iz);
+        if (!mask[iz * n + ix] || slope_at(is, ix, iz) > 0.25f || p.y <= is->sea_level + 1.0f) {
+            continue;
+        }
+        if (hdist(p, pl->treb_pos) < 15.0f || hdist(p, pl->castle_base) < 15.0f ||
+            segment_hdist(p, pl->treb_pos, pl->castle_base) < RUN_CACHE_ROUTE_CLEARANCE) {
+            continue;
+        }
+        bool ok = true;
+        for (int j = 0; j < out->stone_count && ok; ++j) {
+            ok = hdist(p, out->stones[j].pos) >= 6.0f;
+        }
+        for (int j = 0; j < out->tree_count && ok; ++j) {
+            ok = hdist(p, out->trees[j].pos) >= 6.0f;
+        }
+        for (int j = 0; j < out->cache_count && ok; ++j) {
+            ok = hdist(p, out->caches[j].pos) >= 6.0f;
+        }
+        if (ok) {
+            out->caches[out->cache_count++] = (ScatterCache){p};
+        }
+    }
+
     free(mask);
     return out->stone_count >= SCATTER_MIN_STONES;
 }
@@ -183,4 +225,24 @@ int scatter_nearest_stone(const Scatter *s, b3Vec3 center, float radius) {
 void scatter_remove_stone(Scatter *s, int i) {
     s->stones[i] = s->stones[s->stone_count - 1];
     --s->stone_count;
+}
+
+int scatter_nearest_cache(const Scatter *s, b3Vec3 center, float radius) {
+    int best = -1;
+    float best_d = radius;
+    for (int i = 0; i < s->cache_count; ++i) {
+        float d = hdist(s->caches[i].pos, center);
+        if (d <= best_d) {
+            best = i;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
+void scatter_remove_cache(Scatter *s, int i) {
+    if (i < 0 || i >= s->cache_count) {
+        return;
+    }
+    s->caches[i] = s->caches[--s->cache_count];
 }
