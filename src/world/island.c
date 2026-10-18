@@ -92,6 +92,35 @@ bool island_generate(Island *out, const IslandParams *p) {
     return true;
 }
 
+bool island_make_flat(Island *out, int grid_n, float size_m, float height, float rim_m) {
+    memset(out, 0, sizeof *out);
+    if (grid_n < 2) {
+        return false;
+    }
+    size_t count = (size_t)grid_n * (size_t)grid_n;
+    float *h = malloc(count * sizeof(float));
+    if (!h) {
+        return false;
+    }
+    out->params = (IslandParams){.grid_n = grid_n, .size_m = size_m, .height_m = height};
+    out->heights = h;
+    out->spacing = size_m / (float)(grid_n - 1);
+    out->origin_x = -0.5f * size_m;
+    out->origin_z = -0.5f * size_m;
+    out->sea_level = 0.0f;
+    float inner = 0.5f * size_m - rim_m;
+    for (int iz = 0; iz < grid_n; ++iz) {
+        for (int ix = 0; ix < grid_n; ++ix) {
+            float x = out->origin_x + (float)ix * out->spacing;
+            float z = out->origin_z + (float)iz * out->spacing;
+            float edge = fmaxf(fabsf(x), fabsf(z)) - inner; /* > 0 inside the rim */
+            float t = edge <= 0.0f ? 0.0f : fminf(edge / rim_m, 1.0f);
+            h[iz * grid_n + ix] = height + (-SEABED_DEPTH - height) * t;
+        }
+    }
+    return true;
+}
+
 void island_free(Island *island) {
     free(island->heights);
     island->heights = NULL;

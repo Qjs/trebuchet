@@ -99,6 +99,8 @@ float trebuchet_stone_radius(const TrebuchetSpec *spec, float mass);
 bool trebuchet_load_stone(Trebuchet *t, float mass);
 /* Removes a loaded stone while the arm is cocked. */
 bool trebuchet_unload_stone(Trebuchet *t);
+/* Removes a released stone early (range mode reloads once a shot has landed). */
+void trebuchet_despawn_stone(Trebuchet *t);
 /* False unless a stone is loaded, the arm is cocked and the legs are planted. */
 bool trebuchet_fire(Trebuchet *t, float power);
 bool trebuchet_legs_planted(const Trebuchet *t);

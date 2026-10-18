@@ -332,6 +332,12 @@ static void despawn_stone(Trebuchet *t) {
     t->stone_in_flight = false;
 }
 
+void trebuchet_despawn_stone(Trebuchet *t) {
+    if (t->stone_in_flight) {
+        despawn_stone(t);
+    }
+}
+
 void trebuchet_update(Trebuchet *t, float dt) {
     t->just_released = false;
     float angle = trebuchet_arm_angle(t);

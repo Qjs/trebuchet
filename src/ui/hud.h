@@ -14,6 +14,7 @@ extern "C" {
 #include "world/cargo.h"
 #include "world/island.h"
 #include "world/match.h"
+#include "world/range.h"
 #include "world/run.h"
 #include "world/scatter.h"
 #include "world/settings.h"
@@ -30,6 +31,12 @@ typedef struct HudModel {
     const Bests *bests;
     int best_flags;        /* BEST_* set by the run that just ended */
     bool web;              /* no Quit buttons in the browser */
+    bool range;            /* play is the Range proving ground */
+    float range_mass;
+    float range_last;      /* m; < 0 none yet */
+    float range_best;
+    const b3Vec3 *range_markers; /* RANGE_MARKER_COUNT ground points */
+    const Run *range_build;
     MatchState state;
     LoseReason lose_reason;
     uint32_t seed;
@@ -79,6 +86,11 @@ typedef struct HudActions {
     bool sail;
     bool new_campaign;
     bool new_endless;
+    bool new_range;
+    bool range_rebuild; /* a sandbox level changed */
+    bool range_reset;
+    Run *range_build;   /* edited in place by the Range panel */
+    float *range_mass;
     bool quit;
     bool resume;
     bool abandon;    /* pause menu: end the run, back to the main menu */

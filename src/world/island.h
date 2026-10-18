@@ -26,6 +26,8 @@ typedef struct Island {
 
 IslandParams island_default_params(uint32_t seed);
 bool island_generate(Island *out, const IslandParams *p);
+/* A flat plateau at height inside the square, falling to the seabed over its outer rim_m. */
+bool island_make_flat(Island *out, int grid_n, float size_m, float height, float rim_m);
 void island_free(Island *island);
 
 float island_grid_height(const Island *is, int ix, int iz);

@@ -218,6 +218,37 @@ static void world_prompt(const Bar &b, ImVec2 center, const char *key, const cha
     key_hint(b, lo, key, label);
 }
 
+/* Range: a distance tag over each marker slab. */
+static void range_tags(const HudModel *m) {
+    if (!m->range || !m->range_markers || !m->view_proj) {
+        return;
+    }
+    const Bar b = tag_style();
+    /* Nearest marker first; a tag that would overlap one already drawn is skipped (looking straight down
+     * the range they line up), so far markers show as the view allows. */
+    ImVec2 drawn[RANGE_MARKER_COUNT];
+    int n = 0;
+    const float h = b.f + 8.0f * b.s;
+    for (int k = 0; k < RANGE_MARKER_COUNT; ++k) {
+        const b3Vec3 g = m->range_markers[k];
+        ImVec2 pt;
+        if (!project(m, g.x, g.y + 2.0f * RANGE_BLOCK_HALF_Y + 1.5f, g.z, &pt)) {
+            continue;
+        }
+        bool clear = true;
+        for (int j = 0; j < n && clear; ++j) {
+            clear = fabsf(pt.x - drawn[j].x) > 60.0f * b.s || fabsf(pt.y - drawn[j].y) > h;
+        }
+        if (!clear) {
+            continue;
+        }
+        drawn[n++] = pt;
+        char buf[16];
+        snprintf(buf, sizeof buf, "%.0f m", static_cast<double>(RANGE_MARKER_STEP * static_cast<float>(k + 1)));
+        world_tag(b, pt, buf, COL_TEXT, COL_CARD_EDGE);
+    }
+}
+
 static void stone_labels(const HudModel *m) {
     if (!m->scatter || !m->view_proj || (m->state != MATCH_DRIVING && m->state != MATCH_AIMING)) {
         return;
@@ -322,6 +353,43 @@ static void status_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
     if (m->state == MATCH_DRIVING || m->state == MATCH_AIMING) {
         key_hint(b, ImVec2(o.x, hi.y - b.f * 0.8f - 12.0f * s), "R", "rescue");
     }
+}
+
+/* Range: distances instead of island and castle. */
+static void range_status_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
+    const float s = b.s;
+    ImVec2 o = card(b, lo, hi, "PROVING GROUND");
+    put(b, s_font_body, b.f * 1.35f, o, COL_BRASS, "RANGE");
+    o.y += b.f * 1.35f + 6.0f * s;
+    char buf[32];
+    float lw = put(b, s_font_body, b.f, o, COL_DIM, "Last ");
+    if (m->range_last >= 0.0f) {
+        snprintf(buf, sizeof buf, "%.0f m", static_cast<double>(m->range_last));
+    } else {
+        snprintf(buf, sizeof buf, "-");
+    }
+    put(b, s_font_mono, b.f, ImVec2(o.x + lw, o.y), COL_TEXT, buf);
+    o.y += b.f + 4.0f * s;
+    lw = put(b, s_font_body, b.f, o, COL_DIM, "Best ");
+    if (m->range_best >= 0.0f) {
+        snprintf(buf, sizeof buf, "%.0f m", static_cast<double>(m->range_best));
+    } else {
+        snprintf(buf, sizeof buf, "-");
+    }
+    put(b, s_font_mono, b.f, ImVec2(o.x + lw, o.y), COL_GOLD, buf);
+    key_hint(b, ImVec2(o.x, hi.y - b.f * 0.8f - 12.0f * s), "R", "reset field");
+}
+
+/* Range: the stone every shot loads, Q/E to change it. */
+static void range_stone_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
+    const float s = b.s;
+    ImVec2 o = card(b, lo, hi, "STONE");
+    char buf[24];
+    snprintf(buf, sizeof buf, "%.0f kg", static_cast<double>(m->range_mass));
+    put(b, s_font_mono, b.f * 1.5f, o, COL_TEXT, buf);
+    put(b, s_font_body, b.f * 0.8f, ImVec2(o.x, o.y + b.f * 1.5f + 4.0f * s), COL_DIM, "unlimited");
+    float x = key_hint(b, ImVec2(o.x, hi.y - b.f * 0.8f - 12.0f * s), "Q", "-");
+    key_hint(b, ImVec2(x - 8.0f * s, hi.y - b.f * 0.8f - 12.0f * s), "E", "+");
 }
 
 static float cargo_slot_r(const Bar &b) {
@@ -556,7 +624,7 @@ static void shot_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
     if (aiming) {
         k.x = key_hint(b, k, "Space", "fire");
         k.x = key_hint(b, k, "A/D", "rotate");
-        if (k.x + 60.0f * s < right) {
+        if (!m->range && k.x + 60.0f * s < right) {
             key_hint(b, k, "X", "unbrace");
         }
     } else if (m->state == MATCH_DRIVING) {
@@ -594,10 +662,17 @@ static void map_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
         const b3Vec3 sp = m->scatter->stones[i].pos;
         dl->AddCircleFilled(map_point(m, o, size, sp.x, sp.z), 2.5f * s, IM_COL32(200, 200, 200, 255));
     }
-    const ImVec2 c = map_point(m, o, size, m->castle_pos.x, m->castle_pos.z);
     const ImVec2 cs(4.0f * s, 4.0f * s);
-    dl->AddRectFilled(c - cs, c + cs, COL_CASTLE);
-    dl->AddRect(c - cs, c + cs, COL_OUTLINE);
+    if (m->range && m->range_markers) {
+        for (int k = 0; k < RANGE_MARKER_COUNT; ++k) {
+            const ImVec2 q = map_point(m, o, size, m->range_markers[k].x, m->range_markers[k].z);
+            dl->AddLine(q - ImVec2(3.0f * s, 0.0f), q + ImVec2(3.0f * s, 0.0f), (k & 1) ? COL_TEXT : COL_CASTLE, 2.0f * s);
+        }
+    } else {
+        const ImVec2 c = map_point(m, o, size, m->castle_pos.x, m->castle_pos.z);
+        dl->AddRectFilled(c - cs, c + cs, COL_CASTLE);
+        dl->AddRect(c - cs, c + cs, COL_OUTLINE);
+    }
 
     /* Map u follows +x and v follows +z, so the world forward (sin yaw, cos yaw) maps directly. */
     const ImVec2 p = map_point(m, o, size, m->treb_pos.x, m->treb_pos.z);
@@ -641,7 +716,7 @@ static void bottom_bar(const HudModel *m) {
 
     float w[CARD_COUNT];
     w[CARD_STATUS] = 150.0f * s;
-    w[CARD_CARGO] = m->cargo ? cargo_card_w(b, m->cargo) : 0.0f;
+    w[CARD_CARGO] = m->range ? 130.0f * s : (m->cargo ? cargo_card_w(b, m->cargo) : 0.0f);
     w[CARD_AIM] = 250.0f * s;
     w[CARD_SHOT] = 250.0f * s; /* minimum; grows to fill its row up to shot_max */
     w[CARD_MAP] = has_map ? card_h : 0.0f;
@@ -695,10 +770,18 @@ static void bottom_bar(const HudModel *m) {
         const ImVec2 hi(x[i] + w[i], top + card_h);
         switch (i) {
         case CARD_STATUS:
-            status_card(b, m, lo, hi);
+            if (m->range) {
+                range_status_card(b, m, lo, hi);
+            } else {
+                status_card(b, m, lo, hi);
+            }
             break;
         case CARD_CARGO:
-            cargo_card(b, m->cargo, lo, hi);
+            if (m->range) {
+                range_stone_card(b, m, lo, hi);
+            } else {
+                cargo_card(b, m->cargo, lo, hi);
+            }
             break;
         case CARD_AIM:
             aim_card(b, m, lo, hi);
@@ -1153,6 +1236,9 @@ static void main_menu(const HudModel *m, HudActions *act) {
         if (wide_button("Endless", s)) {
             act->new_endless = true;
         }
+        if (wide_button("Range  (test a build)", s)) {
+            act->new_range = true;
+        }
         if (wide_button("Options", s)) {
             s_options_open = true;
         }
@@ -1172,7 +1258,9 @@ static void pause_menu(const HudModel *m, HudActions *act) {
     const float s = layout_scale(ImGui::GetIO().DisplaySize);
     if (begin_menu("Paused", 340.0f, 120.0f)) {
         centered_text(s_font_title, 22.0f * s, COL_BRASS, "PAUSED");
-        if (m->run) {
+        if (m->range) {
+            centered_text(s_font_body, 14.0f * s, COL_DIM, "Range");
+        } else if (m->run) {
             char line[64];
             snprintf(line, sizeof line, "%s  |  island %d  |  score %d", m->run->mode == RUN_ENDLESS ? "Endless" : "Campaign",
                      m->run->island, m->run->score);
@@ -1185,7 +1273,7 @@ static void pause_menu(const HudModel *m, HudActions *act) {
         if (wide_button("Options", s)) {
             s_options_open = true;
         }
-        if (wide_button("Abandon run", s)) {
+        if (wide_button(m->range ? "Leave range" : "Abandon run", s)) {
             act->abandon = true;
         }
         if (!m->web && wide_button("Quit game", s)) {
@@ -1220,6 +1308,44 @@ static void campaign_complete_window(const HudModel *m, HudActions *act) {
         }
     }
     end_menu();
+}
+
+/* Range: sandbox build levels, stone mass and distances, top left. */
+static void range_panel(const HudModel *m, HudActions *act) {
+    if (!m->range || !act->range_build || !act->range_mass) {
+        return;
+    }
+    const float s = layout_scale(ImGui::GetIO().DisplaySize);
+    ImGui::SetNextWindowPos(ImVec2(MARGIN, MARGIN), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(300.0f * s, 0.0f));
+    push_panel_style(s);
+    if (ImGui::Begin("Range", nullptr, PANEL_FLAGS)) {
+        ImGui::PushFont(s_font_title, 15.0f * s);
+        ImGui::TextColored(col4(COL_BRASS), "RANGE");
+        ImGui::PopFont();
+        ImGui::PushFont(s_font_body, 14.0f * s);
+        ImGui::TextColored(col4(COL_DIM), "Markers every %.0f m.", static_cast<double>(RANGE_MARKER_STEP));
+        ImGui::PushItemWidth(-130.0f * s);
+        ImGui::SliderFloat("Stone (Q/E)", act->range_mass, RANGE_MASS_MIN, RANGE_MASS_MAX, "%.0f kg");
+        ImGui::SeparatorText("Build (rebuilds the rig)");
+        for (int i = 0; i < UPG_COUNT; ++i) {
+            ImGui::SliderInt(UPGRADES[i].name, &act->range_build->level[i], 0, UPGRADES[i].max_level);
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                act->range_rebuild = true;
+            }
+        }
+        ImGui::PopItemWidth();
+        ImGui::PopFont();
+        if (ImGui::Button("Reset field  (R)")) {
+            act->range_reset = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Main menu")) {
+            act->abandon = true;
+        }
+    }
+    ImGui::End();
+    pop_panel_style();
 }
 
 static ImPlotPoint kinetic_kj(int i, void *log) {
@@ -1353,6 +1479,8 @@ void hud_frame(const HudModel *m, HudDebug *debug, HudActions *act) {
         s_flash = fmaxf(s_flash - ImGui::GetIO().DeltaTime, 0.0f);
         bottom_bar(m);
         stone_labels(m);
+        range_tags(m);
+        range_panel(m, act);
         if (m->show_shot_graph) {
             shot_graph_window(m);
         }
