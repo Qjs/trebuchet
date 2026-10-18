@@ -23,6 +23,7 @@ static const ImGuiWindowFlags OVERLAY_FLAGS = ImGuiWindowFlags_NoDecoration | Im
                                               ImGuiWindowFlags_NoNav;
 
 static int s_graph_mode = 0; /* 0: speed, 1: energy */
+static bool s_options_open = false;
 static ImFont *s_font_body = nullptr;  /* Roboto; NULL (font load failed) falls back to the default */
 static ImFont *s_font_title = nullptr; /* Karla */
 static ImFont *s_font_mono = nullptr;  /* Cousine */
@@ -68,6 +69,10 @@ bool hud_wants_mouse(void) {
 
 bool hud_wants_keyboard(void) {
     return ImGui::GetIO().WantCaptureKeyboard;
+}
+
+bool hud_options_open(void) {
+    return s_options_open;
 }
 
 /* World point to screen pixels with the frame's view-projection; false when behind the camera. */
@@ -120,8 +125,10 @@ struct Bar {
 };
 
 /* 1 at 800 px tall, shrinking a little for slim windows; narrower still wraps cards into rows. */
+static float s_ui_scale = 1.0f; /* Options: UI scale, set each frame from the settings */
+
 static float layout_scale(ImVec2 disp) {
-    return fminf(fmaxf(fminf(disp.y / 800.0f, disp.x / 1000.0f), 0.75f), 1.5f);
+    return s_ui_scale * fminf(fmaxf(fminf(disp.y / 800.0f, disp.x / 1000.0f), 0.75f), 1.5f);
 }
 
 static ImU32 fade(ImU32 col, float alpha) {
@@ -292,7 +299,11 @@ static void status_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
     const float s = b.s;
     char buf[32];
     if (m->run) {
-        snprintf(buf, sizeof buf, "ISLAND %d  |  TIER %d", m->run->island, run_tier(m->run));
+        if (m->run->mode == RUN_CAMPAIGN) {
+            snprintf(buf, sizeof buf, "ISLAND %d/%d  |  TIER %d", m->run->island, RUN_CAMPAIGN_ISLANDS, run_tier(m->run));
+        } else {
+            snprintf(buf, sizeof buf, "ISLAND %d  |  TIER %d  |  ENDLESS", m->run->island, run_tier(m->run));
+        }
     } else {
         snprintf(buf, sizeof buf, "ISLAND 1");
     }
@@ -470,7 +481,7 @@ static const char *bar_prompt(const HudModel *m) {
     case MATCH_FLIGHT:
         return "Stone in flight";
     case MATCH_WON:
-        return "Castle destroyed! R: to the workshop";
+        return m->campaign_complete ? "Campaign complete!" : "Castle destroyed! R: to the workshop";
     case MATCH_LOST:
         return "Run over. R: start a new run";
     }
@@ -716,7 +727,7 @@ static void result_overlay(const HudModel *m) {
     const bool won = m->state == MATCH_WON;
     const ImU32 accent = state_color(m->state);
     const float row = b.f + 7.0f * s;
-    const int rows = won ? m->reward_count + 2 : 2; /* header + reward lines + run total, or islands + score */
+    const int rows = won ? m->reward_count + 2 : 3; /* header + reward lines + run total, or best + islands + score */
 
     b.dl->AddRectFilled(ImVec2(0.0f, 0.0f), disp, IM_COL32(0, 0, 0, 90));
     const ImVec2 size(fminf(460.0f * s, disp.x - 32.0f), 170.0f * s + static_cast<float>(rows) * row);
@@ -782,6 +793,11 @@ static void result_overlay(const HudModel *m) {
             put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_TEXT, buf, 1.0f);
         }
     } else if (m->run) {
+        if (m->best_flags & (BEST_ENDLESS_ISLAND | BEST_ENDLESS_SCORE)) {
+            const char *nb = (m->best_flags & BEST_ENDLESS_SCORE) ? "NEW BEST ENDLESS SCORE!" : "NEW BEST ENDLESS ISLAND!";
+            put(b, s_font_title, b.f * 0.85f, ImVec2(cx, y - 6.0f * s), COL_GOLD, nb, 0.5f);
+            y += b.f + 4.0f * s;
+        }
         put(b, s_font_body, b.f, ImVec2(left, y), COL_DIM, "Islands cleared");
         snprintf(buf, sizeof buf, "%d", m->run->island - 1);
         put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_TEXT, buf, 1.0f);
@@ -791,7 +807,7 @@ static void result_overlay(const HudModel *m) {
         put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_GOLD, buf, 1.0f);
     }
 
-    const char *action = won ? "to the workshop" : "start a new run";
+    const char *action = won ? "to the workshop" : "new run    Esc: menu";
     const float kw = fmaxf(text_w(s_font_mono, b.f * 0.8f, "R") + 8.0f * s, b.f * 0.8f + 4.0f * s);
     const float hint_w = kw + 5.0f * s + text_w(s_font_body, b.f * 0.8f, action);
     key_hint(b, ImVec2(cx - hint_w * 0.5f, hi.y - b.f * 0.8f - 20.0f * s), "R", action);
@@ -804,6 +820,36 @@ static ImVec4 col4(ImU32 c) {
 }
 
 /* One upgrade track: level pips, total effect, per-level benefit/drawback, next cost, Buy +1 / Remove -1. */
+/* Workshop and menu windows: slate panel, brass border, brass buttons. Pair with pop_panel_style. */
+static void push_panel_style(float s) {
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col4(COL_CARD | IM_COL32_A_MASK));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, col4(IM_COL32(18, 22, 30, 255)));
+    ImGui::PushStyleColor(ImGuiCol_Border, col4(fade(COL_BRASS, 0.8f)));
+    ImGui::PushStyleColor(ImGuiCol_Text, col4(COL_TEXT));
+    ImGui::PushStyleColor(ImGuiCol_Button, col4(IM_COL32(70, 56, 32, 255)));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, col4(IM_COL32(120, 92, 46, 255)));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, col4(IM_COL32(160, 122, 58, 255)));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, col4(COL_SOCKET));
+    ImGui::PushStyleColor(ImGuiCol_SliderGrab, col4(COL_BRASS));
+    ImGui::PushStyleColor(ImGuiCol_CheckMark, col4(COL_GOLD));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * s, 16.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f * s, 8.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * s, 5.0f * s));
+}
+
+static void pop_panel_style(void) {
+    ImGui::PopStyleVar(7);
+    ImGui::PopStyleColor(10);
+}
+
+static const ImGuiWindowFlags PANEL_FLAGS = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize |
+                                            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
+
 static void upgrade_card(const Run *r, int id, ImVec2 size, float s, HudActions *act) {
     const UpgradeInfo &u = UPGRADES[id];
     const UpgradeId uid = static_cast<UpgradeId>(id);
@@ -911,24 +957,8 @@ static void workshop_window(const HudModel *m, HudActions *act) {
     const float width = fminf(cols == 3 ? 780.0f * s : 520.0f * s, disp.x - 24.0f);
     ImGui::SetNextWindowPos(disp * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, disp.y - 24.0f)); /* scrolls when short */
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, col4(COL_CARD | IM_COL32_A_MASK));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, col4(IM_COL32(18, 22, 30, 255)));
-    ImGui::PushStyleColor(ImGuiCol_Border, col4(fade(COL_BRASS, 0.8f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, col4(COL_TEXT));
-    ImGui::PushStyleColor(ImGuiCol_Button, col4(IM_COL32(70, 56, 32, 255)));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, col4(IM_COL32(120, 92, 46, 255)));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, col4(IM_COL32(160, 122, 58, 255)));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f * s);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * s, 16.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f * s, 8.0f * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * s, 5.0f * s));
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
-                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-                                   ImGuiWindowFlags_NoMove;
-    if (ImGui::Begin("Workshop", nullptr, flags)) {
+    push_panel_style(s);
+    if (ImGui::Begin("Workshop", nullptr, PANEL_FLAGS)) {
         ImGui::PushFont(s_font_title, 15.0f * s);
         ImGui::TextColored(col4(COL_BRASS), "WORKSHOP");
         ImGui::SameLine();
@@ -1009,8 +1039,187 @@ static void workshop_window(const HudModel *m, HudActions *act) {
         ImGui::PopFont();
     }
     ImGui::End();
-    ImGui::PopStyleVar(7);
-    ImGui::PopStyleColor(7);
+    pop_panel_style();
+}
+
+/* ---- Main menu, pause menu, Options, campaign complete ---- */
+
+
+/* A menu panel of the given width, centered at x_frac of the screen width; returns whether its contents
+ * should be drawn (call end_menu either way). */
+static bool begin_menu(const char *id, float width, float dim, float x_frac = 0.5f) {
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    const float s = layout_scale(disp);
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), disp, IM_COL32(6, 8, 12, static_cast<int>(dim)));
+    const float w = fminf(width * s, disp.x - 24.0f);
+    const float x = fminf(fmaxf(disp.x * x_frac, 12.0f + 0.5f * w), disp.x - 12.0f - 0.5f * w);
+    ImGui::SetNextWindowPos(ImVec2(x, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(fminf(width * s, disp.x - 24.0f), 0.0f),
+                                        ImVec2(fminf(width * s, disp.x - 24.0f), disp.y - 24.0f));
+    push_panel_style(s);
+    return ImGui::Begin(id, nullptr, PANEL_FLAGS);
+}
+
+static void end_menu(void) {
+    ImGui::End();
+    pop_panel_style();
+}
+
+static void centered_text(ImFont *font, float size, ImU32 col, const char *text) {
+    ImGui::PushFont(font, size);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 0.5f * (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(text).x));
+    ImGui::TextColored(col4(col), "%s", text);
+    ImGui::PopFont();
+}
+
+static bool wide_button(const char *label, float s) {
+    ImGui::PushFont(s_font_body, 18.0f * s);
+    bool pressed = ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f));
+    ImGui::PopFont();
+    return pressed;
+}
+
+static void bests_footer(const Bests *b, float s) {
+    if (!b) {
+        return;
+    }
+    char line[96];
+    ImGui::Spacing();
+    ImGui::Separator();
+    if (b->campaign_clears > 0) {
+        snprintf(line, sizeof line, "Campaign best %d   |   cleared %dx", b->campaign_best_score, b->campaign_clears);
+    } else {
+        snprintf(line, sizeof line, "Campaign: not yet cleared");
+    }
+    centered_text(s_font_body, 14.0f * s, COL_DIM, line);
+    if (b->endless_best_island > 0) {
+        snprintf(line, sizeof line, "Endless best: island %d   |   %d", b->endless_best_island, b->endless_best_score);
+    } else {
+        snprintf(line, sizeof line, "Endless: no runs yet");
+    }
+    centered_text(s_font_body, 14.0f * s, COL_DIM, line);
+}
+
+static void options_window(HudActions *act) {
+    Settings *st = act->settings;
+    if (!s_options_open || !st) {
+        return;
+    }
+    const float s = layout_scale(ImGui::GetIO().DisplaySize);
+    if (begin_menu("Options", 460.0f, 0.0f)) {
+        centered_text(s_font_title, 18.0f * s, COL_BRASS, "OPTIONS");
+        ImGui::PushFont(s_font_body, 15.0f * s);
+        ImGui::PushItemWidth(-160.0f * s);
+        ImGui::SeparatorText("Controls");
+        ImGui::SliderFloat("Orbit sensitivity", &st->orbit_sensitivity, 0.25f, 3.0f, "%.2fx");
+        ImGui::Checkbox("Invert vertical orbit", &st->invert_orbit_y);
+        ImGui::SliderFloat("Zoom speed", &st->zoom_speed, 0.25f, 3.0f, "%.2fx");
+        ImGui::SeparatorText("Display");
+        ImGui::Checkbox("Fullscreen", &st->fullscreen);
+        ImGui::SliderFloat("UI scale", &st->ui_scale, 0.75f, 1.5f, "%.2fx");
+        ImGui::Checkbox("Show shot graph at start (G toggles)", &st->show_shot_graph);
+        ImGui::SeparatorText("Audio");
+        ImGui::SliderFloat("Master volume", &st->master_volume, 0.0f, 1.0f, "%.2f");
+        ImGui::SliderFloat("Effects volume", &st->sfx_volume, 0.0f, 1.0f, "%.2f");
+        ImGui::TextColored(col4(COL_DIM), "Sound is coming; volumes are saved for it.");
+        ImGui::PopItemWidth();
+        ImGui::PopFont();
+        ImGui::Spacing();
+        if (wide_button("Done", s) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            s_options_open = false;
+            act->settings_changed = true;
+        }
+    }
+    end_menu();
+}
+
+static void main_menu(const HudModel *m, HudActions *act) {
+    if (s_options_open) {
+        options_window(act);
+        return;
+    }
+    const float s = layout_scale(ImGui::GetIO().DisplaySize);
+    if (begin_menu("Main menu", 380.0f, 40.0f, 0.27f)) { /* left, so the castle shows */
+        ImGui::Spacing();
+        centered_text(s_font_title, 40.0f * s, COL_BRASS, "TREBUCHET");
+        centered_text(s_font_body, 15.0f * s, COL_DIM, "Collect stones. Topple the keep. Grow stronger.");
+        ImGui::Spacing();
+        ImGui::Spacing();
+        char label[48];
+        snprintf(label, sizeof label, "New Campaign  (%d islands)", RUN_CAMPAIGN_ISLANDS);
+        if (wide_button(label, s)) {
+            act->new_campaign = true;
+        }
+        if (wide_button("Endless", s)) {
+            act->new_endless = true;
+        }
+        if (wide_button("Options", s)) {
+            s_options_open = true;
+        }
+        if (!m->web && wide_button("Quit", s)) {
+            act->quit = true;
+        }
+        bests_footer(m->bests, s);
+    }
+    end_menu();
+}
+
+static void pause_menu(const HudModel *m, HudActions *act) {
+    if (s_options_open) {
+        options_window(act);
+        return;
+    }
+    const float s = layout_scale(ImGui::GetIO().DisplaySize);
+    if (begin_menu("Paused", 340.0f, 120.0f)) {
+        centered_text(s_font_title, 22.0f * s, COL_BRASS, "PAUSED");
+        if (m->run) {
+            char line[64];
+            snprintf(line, sizeof line, "%s  |  island %d  |  score %d", m->run->mode == RUN_ENDLESS ? "Endless" : "Campaign",
+                     m->run->island, m->run->score);
+            centered_text(s_font_body, 14.0f * s, COL_DIM, line);
+        }
+        ImGui::Spacing();
+        if (wide_button("Resume  (Esc)", s)) {
+            act->resume = true;
+        }
+        if (wide_button("Options", s)) {
+            s_options_open = true;
+        }
+        if (wide_button("Abandon run", s)) {
+            act->abandon = true;
+        }
+        if (!m->web && wide_button("Quit game", s)) {
+            act->quit = true;
+        }
+    }
+    end_menu();
+}
+
+static void campaign_complete_window(const HudModel *m, HudActions *act) {
+    const float s = layout_scale(ImGui::GetIO().DisplaySize);
+    if (begin_menu("Campaign complete", 420.0f, 110.0f)) {
+        ImGui::Spacing();
+        centered_text(s_font_title, 15.0f * s, COL_BRASS, "CAMPAIGN COMPLETE");
+        centered_text(s_font_body, 34.0f * s, IM_COL32(120, 220, 120, 255), "VICTORY");
+        char line[64];
+        snprintf(line, sizeof line, "%d islands conquered", RUN_CAMPAIGN_ISLANDS);
+        centered_text(s_font_body, 16.0f * s, COL_TEXT, line);
+        if (m->run) {
+            snprintf(line, sizeof line, "Score %d   |   Scrap %d", m->run->score, m->run->scrap);
+            centered_text(s_font_mono, 18.0f * s, COL_GOLD, line);
+        }
+        if (m->best_flags & BEST_CAMPAIGN_SCORE) {
+            centered_text(s_font_title, 15.0f * s, COL_GOLD, "NEW BEST CAMPAIGN SCORE!");
+        }
+        ImGui::Spacing();
+        if (wide_button("Keep going: endless  (Enter)", s)) {
+            act->keep_going = true;
+        }
+        if (wide_button("Main menu", s)) {
+            act->to_menu = true;
+        }
+    }
+    end_menu();
 }
 
 static ImPlotPoint kinetic_kj(int i, void *log) {
@@ -1125,8 +1334,13 @@ void hud_frame(const HudModel *m, HudDebug *debug, HudActions *act) {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+    s_ui_scale = m->settings ? m->settings->ui_scale : 1.0f;
     if (m->world_error) {
         error_overlay();
+    } else if (m->screen == HUD_SCREEN_MENU) {
+        main_menu(m, act);
+    } else if (m->paused) {
+        pause_menu(m, act);
     } else if (m->workshop) {
         workshop_window(m, act);
     } else {
@@ -1142,7 +1356,11 @@ void hud_frame(const HudModel *m, HudDebug *debug, HudActions *act) {
         if (m->show_shot_graph) {
             shot_graph_window(m);
         }
-        result_overlay(m);
+        if (m->campaign_complete) {
+            campaign_complete_window(m, act);
+        } else {
+            result_overlay(m);
+        }
     }
     debug_window(m, debug);
     ImGui::Render();

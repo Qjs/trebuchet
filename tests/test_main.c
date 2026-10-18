@@ -113,6 +113,11 @@ void test_run_tiers_every_two_islands(void);
 void test_run_award_scales_with_tier(void);
 void test_run_castle_grows_on_new_tiers_only(void);
 void test_run_jump_to_tier_matches_lineage(void);
+void test_run_campaign_ends_at_its_last_island(void);
+void test_settings_defaults(void);
+void test_settings_round_trip(void);
+void test_settings_parse_ignores_garbage_and_clamps(void);
+void test_bests_record_only_improvements(void);
 /* test_scatter.c */
 void test_scatter_is_deterministic(void);
 void test_scatter_stones_respect_rules(void);
@@ -228,6 +233,11 @@ int main(void) {
     RUN_TEST(test_run_award_scales_with_tier);
     RUN_TEST(test_run_castle_grows_on_new_tiers_only);
     RUN_TEST(test_run_jump_to_tier_matches_lineage);
+    RUN_TEST(test_run_campaign_ends_at_its_last_island);
+    RUN_TEST(test_settings_defaults);
+    RUN_TEST(test_settings_round_trip);
+    RUN_TEST(test_settings_parse_ignores_garbage_and_clamps);
+    RUN_TEST(test_bests_record_only_improvements);
     RUN_TEST(test_scatter_is_deterministic);
     RUN_TEST(test_scatter_stones_respect_rules);
     RUN_TEST(test_scatter_nearest_stone_and_remove);

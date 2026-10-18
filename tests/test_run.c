@@ -5,7 +5,7 @@
 
 void test_run_start_resets(void) {
     Run r = {.island = 4, .scrap = 99, .score = 1234, .level = {2, 1}, .this_visit = {1}};
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     TEST_ASSERT_EQUAL_INT(1, r.island);
     TEST_ASSERT_EQUAL_INT(0, r.scrap);
     TEST_ASSERT_EQUAL_INT(0, r.score);
@@ -29,7 +29,7 @@ void test_run_level_costs_escalate(void) {
 
 void test_run_buy_levels_until_max(void) {
     Run r;
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     r.scrap = 100000;
     int spent = 0;
     for (int k = 1; k <= UPGRADES[UPG_LENS].max_level; ++k) {
@@ -45,7 +45,7 @@ void test_run_buy_levels_until_max(void) {
 
 void test_run_buy_needs_scrap(void) {
     Run r;
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     r.scrap = run_level_cost(UPG_GEARING, 1) - 1;
     TEST_ASSERT_EQUAL_INT(RUN_BUY_SCRAP, run_buy_block(&r, UPG_GEARING));
     r.scrap += 1;
@@ -55,7 +55,7 @@ void test_run_buy_needs_scrap(void) {
 
 void test_run_mass_budget_and_chassis(void) {
     Run r;
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     r.scrap = 100000;
     for (int k = 0; k < 6; ++k) {
         TEST_ASSERT_TRUE(run_buy(&r, UPG_RACK)); /* 6 */
@@ -75,7 +75,7 @@ void test_run_mass_budget_and_chassis(void) {
 
 void test_run_refund_only_this_visit(void) {
     Run r;
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     r.scrap = 1000;
     TEST_ASSERT_TRUE(run_buy(&r, UPG_RACK));
     run_begin_visit(&r);
@@ -92,7 +92,7 @@ void test_run_refund_only_this_visit(void) {
 
 void test_run_award_minimal_win(void) {
     Run r;
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     IslandStats st = {.shots_fired = 4, .topple_shot_range = 90.0f, .seconds = RUN_PAR_SECONDS + 1.0f};
     RewardLine lines[REWARD_COUNT];
     int n = run_award(&r, &st, lines);
@@ -104,7 +104,7 @@ void test_run_award_minimal_win(void) {
 
 void test_run_award_all_bonuses(void) {
     Run r;
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     IslandStats st = {.shots_fired = 1,
                       .toppled_by_first = true,
                       .topple_shot_range = RUN_LONG_SHOT_METERS + 10.0f,
@@ -132,7 +132,7 @@ void test_run_award_all_bonuses(void) {
 void test_run_spec_identity_and_levels(void) {
     TrebuchetSpec base = trebuchet_default_spec();
     Run r;
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     TrebuchetSpec none = run_spec(&base, &r);
     TEST_ASSERT_EQUAL_MEMORY(&base, &none, sizeof base);
 
@@ -161,7 +161,7 @@ void test_run_spec_identity_and_levels(void) {
 
 void test_run_tiers_every_two_islands(void) {
     Run r;
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     static const int TIERS[7] = {1, 1, 2, 2, 3, 3, 4};
     for (int i = 0; i < 7; ++i) {
         TEST_ASSERT_EQUAL_INT(TIERS[i], run_tier(&r));
@@ -171,7 +171,7 @@ void test_run_tiers_every_two_islands(void) {
 
 void test_run_award_scales_with_tier(void) {
     Run r;
-    run_start(&r, 1u);
+    run_start(&r, 1u, RUN_CAMPAIGN);
     r.island = 5; /* tier 3: x2.0 */
     IslandStats st = {.shots_fired = 3, .seconds = RUN_PAR_SECONDS + 1.0f, .caches_found = 1};
     RewardLine lines[REWARD_COUNT];
@@ -185,7 +185,7 @@ void test_run_award_scales_with_tier(void) {
 
 void test_run_castle_grows_on_new_tiers_only(void) {
     Run r;
-    run_start(&r, 7u);
+    run_start(&r, 7u, RUN_CAMPAIGN);
     CastleGenome base = castle_genome_base();
     TEST_ASSERT_EQUAL_MEMORY(&base, &r.castle, sizeof base);
     CastleMutationLog log;
@@ -201,20 +201,38 @@ void test_run_castle_grows_on_new_tiers_only(void) {
     CastleGenome tier2 = r.castle;
     run_next_island(&r, &log); /* island 4: same tier */
     TEST_ASSERT_EQUAL_MEMORY(&tier2, &r.castle, sizeof tier2);
-    run_start(&r, 7u);
+    run_start(&r, 7u, RUN_CAMPAIGN);
     TEST_ASSERT_EQUAL_MEMORY(&base, &r.castle, sizeof base); /* a new run starts over */
 }
 
 void test_run_jump_to_tier_matches_lineage(void) {
     Run played;
-    run_start(&played, 9u);
+    run_start(&played, 9u, RUN_CAMPAIGN);
     for (int i = 0; i < 4; ++i) {
         run_next_island(&played, NULL); /* islands 2..5: tier 3 */
     }
     Run jumped;
-    run_start(&jumped, 9u);
+    run_start(&jumped, 9u, RUN_CAMPAIGN);
     run_jump_to_tier(&jumped, 3);
     TEST_ASSERT_EQUAL_INT(5, jumped.island);
     TEST_ASSERT_EQUAL_INT(3, run_tier(&jumped));
     TEST_ASSERT_EQUAL_MEMORY(&played.castle, &jumped.castle, sizeof played.castle);
+}
+
+void test_run_campaign_ends_at_its_last_island(void) {
+    Run r;
+    run_start(&r, 3u, RUN_CAMPAIGN);
+    for (int i = 1; i < RUN_CAMPAIGN_ISLANDS; ++i) {
+        TEST_ASSERT_FALSE(run_campaign_won(&r));
+        r.island = i + 1;
+    }
+    TEST_ASSERT_TRUE(run_campaign_won(&r));
+    run_keep_going(&r);
+    TEST_ASSERT_EQUAL_INT(RUN_ENDLESS, r.mode);
+    TEST_ASSERT_TRUE(r.campaign_cleared);
+    TEST_ASSERT_FALSE(run_campaign_won(&r));
+    Run e;
+    run_start(&e, 3u, RUN_ENDLESS);
+    e.island = RUN_CAMPAIGN_ISLANDS;
+    TEST_ASSERT_FALSE(run_campaign_won(&e)); /* endless has no finish */
 }

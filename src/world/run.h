@@ -34,8 +34,13 @@ typedef struct RewardInfo {
 extern const UpgradeInfo UPGRADES[UPG_COUNT];
 extern const RewardInfo REWARDS[REWARD_COUNT];
 
+/* Campaign: RUN_CAMPAIGN_ISLANDS islands to a finish, then optionally on as endless. Endless: no finish. */
+typedef enum RunMode { RUN_CAMPAIGN, RUN_ENDLESS } RunMode;
+
 /* A roguelite run: island progress, purse and build. Defeat ends it (run_start again). */
 typedef struct Run {
+    RunMode mode;
+    bool campaign_cleared; /* a campaign kept going past its finish (now endless) */
     int island; /* 1-based */
     int scrap;
     int score;
@@ -65,7 +70,11 @@ typedef struct RewardLine {
 typedef enum RunBuyBlock { RUN_BUY_OK, RUN_BUY_MAX, RUN_BUY_SCRAP, RUN_BUY_MASS } RunBuyBlock;
 
 /* A fresh run: island 1, no Scrap or upgrades, the base castle. */
-void run_start(Run *r, uint32_t castle_seed);
+void run_start(Run *r, uint32_t castle_seed, RunMode mode);
+/* The island just won finishes the campaign (campaign mode, not yet cleared, island RUN_CAMPAIGN_ISLANDS). */
+bool run_campaign_won(const Run *r);
+/* After a campaign win: carry on as endless. */
+void run_keep_going(Run *r);
 /* Islands 1-2 are tier 1, 3-4 tier 2, ... (RUN_ISLANDS_PER_TIER per tier). */
 int run_tier(const Run *r);
 /* Reward multiplier for the current tier. */

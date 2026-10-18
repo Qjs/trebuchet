@@ -16,10 +16,20 @@ extern "C" {
 #include "world/match.h"
 #include "world/run.h"
 #include "world/scatter.h"
+#include "world/settings.h"
 #include "world/shot_log.h"
 #include "world/trebuchet.h"
 
+typedef enum HudScreen { HUD_SCREEN_MENU, HUD_SCREEN_PLAY } HudScreen;
+
 typedef struct HudModel {
+    HudScreen screen;
+    bool paused;           /* play: the pause menu is up */
+    bool campaign_complete; /* play: the campaign was just won (replaces the victory panel) */
+    const Settings *settings;
+    const Bests *bests;
+    int best_flags;        /* BEST_* set by the run that just ended */
+    bool web;              /* no Quit buttons in the browser */
     MatchState state;
     LoseReason lose_reason;
     uint32_t seed;
@@ -62,11 +72,20 @@ typedef struct HudModel {
     float cache_reveal_radius;
 } HudModel;
 
-/* Workshop clicks, filled by hud_frame and acted on by the app. */
+/* Clicks in the workshop and the menus, filled by hud_frame and acted on by the app. */
 typedef struct HudActions {
     int buy;    /* UpgradeId, -1 none */
     int refund; /* UpgradeId, -1 none */
     bool sail;
+    bool new_campaign;
+    bool new_endless;
+    bool quit;
+    bool resume;
+    bool abandon;    /* pause menu: end the run, back to the main menu */
+    bool keep_going; /* campaign complete: carry on as endless */
+    bool to_menu;
+    bool settings_changed; /* Options closed after edits: apply and save */
+    Settings *settings;    /* edited in place by the Options window */
 } HudActions;
 
 typedef struct HudDebug {
@@ -88,6 +107,8 @@ void hud_shutdown(void);
 void hud_process_event(const SDL_Event *e);
 bool hud_wants_mouse(void);
 bool hud_wants_keyboard(void);
+/* The Options window is up: it consumes Esc (closing itself) instead of the pause toggle. */
+bool hud_options_open(void);
 void hud_frame(const HudModel *m, HudDebug *debug, HudActions *act);
 
 #ifdef __cplusplus
