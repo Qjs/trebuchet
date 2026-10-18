@@ -15,6 +15,7 @@ option(TREB_WARNINGS_AS_ERRORS "Treat Trebuchet warnings as errors" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(TrebWarnings)
+include(TrebEmbed)
 
 set(MAPGENQ_BUILD_TESTS OFF CACHE BOOL "Disable libmapgenq tests" FORCE)
 set(MAPGENQ_BUILD_SDL3 OFF CACHE BOOL "Disable libmapgenq SDL adapter" FORCE)
@@ -71,6 +72,12 @@ if(TREB_BUILD_GAME)
     endif()
     target_link_libraries(treb_imgui PUBLIC treb_sdl)
 
+    set(TREB_FONT_DIR ${IMGUI_DIR}/misc/fonts)
+    set(TREB_FONTS_C ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    treb_embed_file(${TREB_FONT_DIR}/Roboto-Medium.ttf treb_font_roboto ${TREB_FONTS_C}/font_roboto.c)
+    treb_embed_file(${TREB_FONT_DIR}/Karla-Regular.ttf treb_font_karla ${TREB_FONTS_C}/font_karla.c)
+    treb_embed_file(${TREB_FONT_DIR}/Cousine-Regular.ttf treb_font_cousine ${TREB_FONTS_C}/font_cousine.c)
+
     add_executable(trebuchet
         src/main.c
         src/app.c
@@ -82,6 +89,9 @@ if(TREB_BUILD_GAME)
         src/render/minimap.c
         src/platform/input.c
         src/ui/hud.cpp
+        ${TREB_FONTS_C}/font_roboto.c
+        ${TREB_FONTS_C}/font_karla.c
+        ${TREB_FONTS_C}/font_cousine.c
     )
     target_include_directories(trebuchet PRIVATE src)
     target_link_libraries(trebuchet PRIVATE treb_core treb_imgui treb_sdl)
