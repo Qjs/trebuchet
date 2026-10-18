@@ -36,6 +36,9 @@ void renderer_free_mesh(Mesh *m);
 void renderer_begin(Renderer *r, int width, int height, const float view_proj[16]);
 /* tint multiplies vertex color; tint[3] < 1 draws blended without depth writes. */
 void renderer_draw(Renderer *r, const Mesh *m, const float model[16], const float tint[4]);
+/* color[3] < 1 blends. */
 void renderer_draw_line_strip(Renderer *r, const float *xyz, int count, const float color[4]);
+/* Separate segments: count vertices, two per segment. */
+void renderer_draw_lines(Renderer *r, const float *xyz, int count, const float color[4]);
 
 #endif

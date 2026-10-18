@@ -185,9 +185,14 @@ void renderer_draw(Renderer *r, const Mesh *m, const float model[16], const floa
     }
 }
 
-void renderer_draw_line_strip(Renderer *r, const float *xyz, int count, const float color[4]) {
+static void draw_lines(Renderer *r, GLenum mode, const float *xyz, int count, const float color[4]) {
     if (count < 2) {
         return;
+    }
+    bool transparent = color[3] < 0.999f;
+    if (transparent) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
     glUseProgram(r->line_prog);
     glUniformMatrix4fv(r->line_mvp, 1, GL_FALSE, r->view_proj);
@@ -195,6 +200,17 @@ void renderer_draw_line_strip(Renderer *r, const float *xyz, int count, const fl
     glBindVertexArray(r->line_vao);
     glBindBuffer(GL_ARRAY_BUFFER, r->line_vbo);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)count * 3u * sizeof(float)), xyz, GL_STREAM_DRAW);
-    glDrawArrays(GL_LINE_STRIP, 0, count);
+    glDrawArrays(mode, 0, count);
     glBindVertexArray(0);
+    if (transparent) {
+        glDisable(GL_BLEND);
+    }
+}
+
+void renderer_draw_line_strip(Renderer *r, const float *xyz, int count, const float color[4]) {
+    draw_lines(r, GL_LINE_STRIP, xyz, count, color);
+}
+
+void renderer_draw_lines(Renderer *r, const float *xyz, int count, const float color[4]) {
+    draw_lines(r, GL_LINES, xyz, count, color);
 }

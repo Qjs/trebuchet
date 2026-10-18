@@ -26,12 +26,13 @@
 
 #define MAX_STEPS_PER_FRAME 5
 #define MAX_SEED_ATTEMPTS 16
-#define ARC_MAX_POINTS 160
 #define CAPTURE_FRAME 90
 
 static const float AIM_ANGLE_RATE = 0.6f; /* rad/s while W/S held */
 static const float POWER_CHARGE_SECONDS = 1.5f;
-static const float ARC_STEP = 0.05f; /* s */
+static const float GHOST_DASH = 2.0f; /* m of drawn path per dash */
+static const float GHOST_GAP = 1.2f;  /* m between dashes */
+static const float IMPACT_RING_RADIUS = 1.5f;
 
 static const float COLOR_WHITE[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static const float COLOR_STONE[4] = {0.62f, 0.60f, 0.58f, 1.0f};
@@ -42,7 +43,9 @@ static const float COLOR_WATER[4] = {0.20f, 0.45f, 0.75f, 0.65f};
 static const float COLOR_STONE_IN_RANGE[4] = {0.95f, 0.80f, 0.45f, 1.0f};
 static const float COLOR_STONE_NEAREST[4] = {1.0f, 0.92f, 0.55f, 1.0f};
 static const float COLOR_RING[4] = {1.0f, 0.9f, 0.5f, 0.8f};
-static const float COLOR_ARC[4] = {1.0f, 0.85f, 0.2f, 1.0f};
+static const float COLOR_TRACE[4] = {1.0f, 0.85f, 0.2f, 1.0f};
+static const float COLOR_GHOST[4] = {0.92f, 0.95f, 1.0f, 0.6f};
+static const float COLOR_IMPACT[4] = {1.0f, 0.45f, 0.3f, 0.9f};
 
 struct App {
     SDL_Window *window;
@@ -75,6 +78,7 @@ struct App {
     float accumulator;
     float power;
     bool charging;
+    ShotLaunch pending_launch; /* settings of the shot being fired, copied into the log at release */
     uint64_t last_ns;
     const char *capture_path; /* TREB_CAPTURE: dev frame capture */
     int frame_count;
@@ -173,6 +177,7 @@ static void record_shot(App *a) {
     if (t->just_released) {
         float g = -b3World_GetGravity(a->physics.world).y;
         shot_log_begin(&a->shot, b3Body_GetMass(t->stone), g, PHYSICS_DT);
+        a->shot.launch = a->pending_launch;
     }
     if (t->stone_in_flight) {
         shot_log_record(&a->shot, b3Body_GetPosition(t->stone), b3Body_GetLinearVelocity(t->stone));
@@ -238,6 +243,14 @@ static void update_world(App *a, float dt) {
             a->power = fminf(a->power + dt / POWER_CHARGE_SECONDS, 1.0f);
         } else if (a->charging) {
             mi.fire_pressed = trebuchet_fire(&a->treb, a->power);
+            if (mi.fire_pressed) {
+                a->pending_launch = (ShotLaunch){
+                    .elevation_deg = 90.0f - a->treb.release_angle * (180.0f / B3_PI),
+                    .power = fmaxf(a->power, 0.2f), /* trebuchet_fire's floor */
+                    .mass = a->treb.stone_mass,
+                    .yaw = trebuchet_yaw(&a->treb),
+                };
+            }
             a->charging = false;
             a->power = 0.0f;
         }
@@ -324,27 +337,55 @@ static void draw_world(App *a) {
     }
 }
 
-static void draw_arc(App *a) {
-    if (a->match.state != MATCH_AIMING || !a->treb.stone_loaded) {
+/* The latest shot's recorded path. In flight it traces solid; afterwards it stays as a dashed ghost up
+ * to its first impact (ringed). There is no predicted arc: the ghost is the only aiming reference. */
+static void draw_shot_path(App *a) {
+    static float pts[SHOT_LOG_CAPACITY * 2 * 3];
+    const ShotLog *s = &a->shot;
+    if (s->count < 2) {
         return;
     }
-    float power = a->charging ? fmaxf(a->power, 0.2f) : 1.0f;
-    b3Vec3 p0 = trebuchet_predict_release_point(&a->treb);
-    b3Vec3 v0 = trebuchet_predict_release_velocity(&a->treb, power);
-    float pts[ARC_MAX_POINTS * 3];
     int n = 0;
-    for (int i = 0; i < ARC_MAX_POINTS; ++i) {
-        float t = (float)i * ARC_STEP;
-        b3Vec3 p = {p0.x + v0.x * t, p0.y + v0.y * t - 4.905f * t * t, p0.z + v0.z * t};
-        pts[n * 3 + 0] = p.x;
-        pts[n * 3 + 1] = p.y;
-        pts[n * 3 + 2] = p.z;
-        ++n;
-        if (i > 0 && (p.y < island_height_at(&a->island, p.x, p.z) || p.y < a->island.sea_level)) {
-            break;
+    if (s->recording) {
+        for (int i = 0; i < s->count; ++i, ++n) {
+            pts[n * 3 + 0] = s->samples[i].pos.x;
+            pts[n * 3 + 1] = s->samples[i].pos.y;
+            pts[n * 3 + 2] = s->samples[i].pos.z;
         }
+        renderer_draw_line_strip(&a->renderer, pts, n, COLOR_TRACE);
+    } else {
+        int end = s->impact >= 0 ? s->impact : s->count - 1;
+        float along = 0.0f;
+        for (int i = 1; i <= end; ++i) {
+            b3Vec3 p0 = s->samples[i - 1].pos;
+            b3Vec3 p1 = s->samples[i].pos;
+            if (fmodf(along, GHOST_DASH + GHOST_GAP) < GHOST_DASH) {
+                pts[n * 3 + 0] = p0.x;
+                pts[n * 3 + 1] = p0.y;
+                pts[n * 3 + 2] = p0.z;
+                pts[n * 3 + 3] = p1.x;
+                pts[n * 3 + 4] = p1.y;
+                pts[n * 3 + 5] = p1.z;
+                n += 2;
+            }
+            along += b3Distance(p0, p1);
+        }
+        renderer_draw_lines(&a->renderer, pts, n, COLOR_GHOST);
     }
-    renderer_draw_line_strip(&a->renderer, pts, n, COLOR_ARC);
+
+    int hit = s->impact >= 0 ? s->impact : (s->recording ? -1 : s->count - 1);
+    if (hit < 0) {
+        return;
+    }
+    enum { SEGMENTS = 32 };
+    b3Vec3 c = s->samples[hit].pos;
+    for (int i = 0; i <= SEGMENTS; ++i) {
+        float ang = 2.0f * B3_PI * (float)i / (float)SEGMENTS;
+        pts[i * 3 + 0] = c.x + IMPACT_RING_RADIUS * cosf(ang);
+        pts[i * 3 + 1] = c.y + 0.1f;
+        pts[i * 3 + 2] = c.z + IMPACT_RING_RADIUS * sinf(ang);
+    }
+    renderer_draw_line_strip(&a->renderer, pts, SEGMENTS + 1, COLOR_IMPACT);
 }
 
 static void draw_pickup_ring(App *a) {
@@ -457,7 +498,7 @@ static bool render_frame(App *a, float dt) {
     camera_view_proj(&a->camera, (float)w / (float)h, vp);
     renderer_begin(&a->renderer, w, h, vp);
     draw_world(a);
-    draw_arc(a);
+    draw_shot_path(a);
     draw_pickup_ring(a);
     draw_water(a);
 
