@@ -225,10 +225,33 @@ void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3
     rd.motorSpeed = 0.0f;
     t->arm_joint = b3CreateRevoluteJoint(t->world, &rd);
 
+    for (int i = 0; i < 4; ++i) {
+        t->rel_wheel[i] = b3InvMulTransforms(cx, b3Body_GetTransform(t->wheels[i]));
+    }
+    t->rel_arm = b3InvMulTransforms(cx, b3Body_GetTransform(t->arm));
+
     t->leg_part = t->part_count;
     for (int i = 0; i < 8; ++i) {
         push_part(t, t->chassis, TREB_PART_BOX, b3Transform_identity, i < 4 ? LEG_HALF : FOOT_HALF);
     }
+    pose_legs(t);
+}
+
+static void place_body(b3BodyId body, b3Transform xf) {
+    b3Body_SetTransform(body, xf.p, xf.q);
+    b3Body_SetLinearVelocity(body, b3Vec3_zero);
+    b3Body_SetAngularVelocity(body, b3Vec3_zero);
+}
+
+void trebuchet_reset_pose(Trebuchet *t, b3Vec3 pos, float yaw) {
+    b3Transform cx = {pos, b3MakeQuatFromAxisAngle(b3Vec3_axisY, yaw)};
+    place_body(t->chassis, cx);
+    for (int i = 0; i < 4; ++i) {
+        place_body(t->wheels[i], b3MulTransforms(cx, t->rel_wheel[i]));
+    }
+    place_body(t->arm, b3MulTransforms(cx, t->rel_arm));
+    t->arm_state = ARM_COCKED;
+    t->leg_deploy = 0.0f;
     pose_legs(t);
 }
 

@@ -64,6 +64,8 @@ typedef struct Trebuchet {
     TrebPart parts[TREB_MAX_PARTS];
     int part_count;
     int leg_part;     /* first of 8 visual-only leg parts: 4 legs, then 4 foot pads */
+    b3Transform rel_wheel[4]; /* build-time poses relative to the chassis, for trebuchet_reset_pose */
+    b3Transform rel_arm;
     float leg_deploy; /* 0 stowed .. 1 planted; wheels stay locked while > 0 */
     ArmState arm_state;
     float release_angle; /* arm joint angle at which the stone lets go */
@@ -82,6 +84,10 @@ TrebuchetSpec trebuchet_default_spec(void);
 
 void trebuchet_build(Trebuchet *t, Physics *p, const TrebuchetSpec *spec, b3Vec3 pos, float yaw,
                      float kill_y);
+
+/* Rescue: puts the whole rig back at (pos, yaw) as built, at rest, arm cocked, legs stowed.
+ * The caller unloads any loaded stone first. */
+void trebuchet_reset_pose(Trebuchet *t, b3Vec3 pos, float yaw);
 
 /* Call before each physics step. */
 void trebuchet_apply_input(Trebuchet *t, const TrebuchetInput *in, float dt);

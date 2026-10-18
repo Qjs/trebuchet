@@ -487,3 +487,25 @@ void test_trebuchet_spec_gearing_faster(void) {
     spec.drive_torque *= 0.75f;
     TEST_ASSERT_GREATER_THAN_FLOAT(base * 1.1f, drive_distance(&spec, 6.0f));
 }
+
+void test_trebuchet_reset_pose_restores_rig(void) {
+    Physics p;
+    Trebuchet t;
+    treb_setup(&p, &t, 600.0f);
+    TrebuchetInput idle = {0};
+    treb_sim(&p, &t, &idle, 1.0f);
+    /* Drop the whole rig somewhere else and tumble it onto its side. */
+    trebuchet_reset_pose(&t, (b3Vec3){30.0f, 4.0f, 10.0f}, 1.0f);
+    b3Body_SetAngularVelocity(t.chassis, (b3Vec3){0.0f, 0.0f, 4.0f});
+    treb_sim(&p, &t, &idle, 2.0f);
+    TEST_ASSERT_GREATER_THAN_FLOAT(10.0f, hypotf(b3Body_GetPosition(t.chassis).x, b3Body_GetPosition(t.chassis).z));
+    trebuchet_reset_pose(&t, (b3Vec3){0.0f, 1.3f, 0.0f}, 0.0f);
+    treb_sim(&p, &t, &idle, 1.0f);
+    b3Vec3 pos = b3Body_GetPosition(t.chassis);
+    b3Vec3 up = b3RotateVector(b3Body_GetRotation(t.chassis), b3Vec3_axisY);
+    TEST_ASSERT_LESS_THAN_FLOAT(0.3f, hypotf(pos.x, pos.z));
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.99f, up.y);
+    TEST_ASSERT_EQUAL_INT(ARM_COCKED, t.arm_state);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, TREB_ARM_REST, trebuchet_arm_angle(&t));
+    physics_shutdown(&p);
+}

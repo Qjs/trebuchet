@@ -59,6 +59,12 @@ bool match_can_restart(const Match *m) {
     return m->state != MATCH_FIRING && m->state != MATCH_FLIGHT;
 }
 
+void match_rescue(Match *m) {
+    if (m->state == MATCH_DRIVING || m->state == MATCH_AIMING) {
+        m->state = MATCH_DRIVING;
+    }
+}
+
 const char *match_state_name(MatchState s) {
     switch (s) {
     case MATCH_DRIVING:
