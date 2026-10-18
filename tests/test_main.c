@@ -118,6 +118,10 @@ void test_settings_defaults(void);
 void test_settings_round_trip(void);
 void test_settings_parse_ignores_garbage_and_clamps(void);
 void test_bests_record_only_improvements(void);
+void test_range_field_is_flat_land(void);
+void test_range_markers_every_step_down_range(void);
+void test_range_distance_uses_first_impact(void);
+void test_range_real_shot_reaches_first_marker(void);
 /* test_scatter.c */
 void test_scatter_is_deterministic(void);
 void test_scatter_stones_respect_rules(void);
@@ -238,6 +242,10 @@ int main(void) {
     RUN_TEST(test_settings_round_trip);
     RUN_TEST(test_settings_parse_ignores_garbage_and_clamps);
     RUN_TEST(test_bests_record_only_improvements);
+    RUN_TEST(test_range_field_is_flat_land);
+    RUN_TEST(test_range_markers_every_step_down_range);
+    RUN_TEST(test_range_distance_uses_first_impact);
+    RUN_TEST(test_range_real_shot_reaches_first_marker);
     RUN_TEST(test_scatter_is_deterministic);
     RUN_TEST(test_scatter_stones_respect_rules);
     RUN_TEST(test_scatter_nearest_stone_and_remove);
