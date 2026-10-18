@@ -70,14 +70,6 @@ bool hud_wants_keyboard(void) {
     return ImGui::GetIO().WantCaptureKeyboard;
 }
 
-static void label_at(ImDrawList *dl, ImVec2 center, const char *text, ImU32 col) {
-    const ImVec2 sz = ImGui::CalcTextSize(text);
-    const ImVec2 pad(4.0f, 2.0f);
-    const ImVec2 a = center - sz * 0.5f - pad;
-    dl->AddRectFilled(a, center + sz * 0.5f + pad, IM_COL32(0, 0, 0, 160), 4.0f);
-    dl->AddText(center - sz * 0.5f, col, text);
-}
-
 /* World point to screen pixels with the frame's view-projection; false when behind the camera. */
 static bool project(const HudModel *m, float x, float y, float z, ImVec2 *out) {
     const float *vp = m->view_proj;
@@ -92,43 +84,6 @@ static bool project(const HudModel *m, float x, float y, float z, ImVec2 *out) {
     return true;
 }
 
-static void stone_labels(const HudModel *m) {
-    if (!m->scatter || !m->view_proj || (m->state != MATCH_DRIVING && m->state != MATCH_AIMING)) {
-        return;
-    }
-    ImDrawList *dl = ImGui::GetForegroundDrawList();
-    if (m->nearest_cache >= 0) {
-        const b3Vec3 c = m->scatter->caches[m->nearest_cache].pos;
-        ImVec2 pt;
-        if (project(m, c.x, c.y + 1.2f, c.z, &pt)) {
-            label_at(dl, pt, "E: open cache", IM_COL32(255, 220, 60, 255));
-        }
-    }
-    for (int i = 0; i < m->scatter->stone_count; ++i) {
-        const ScatterStone &st = m->scatter->stones[i];
-        const float dx = st.pos.x - m->treb_pos.x;
-        const float dz = st.pos.z - m->treb_pos.z;
-        if (dx * dx + dz * dz > m->pickup_radius * m->pickup_radius) {
-            continue;
-        }
-        ImVec2 pt;
-        if (!project(m, st.pos.x, st.pos.y + 1.2f, st.pos.z, &pt)) {
-            continue;
-        }
-        const bool nearest = i == m->nearest_stone;
-        char buf[48];
-        snprintf(buf, sizeof buf, "%.0f kg", static_cast<double>(st.mass));
-        label_at(dl, pt, buf, nearest ? IM_COL32(255, 220, 60, 255) : IM_COL32(255, 255, 255, 255));
-        if (nearest && m->cargo) {
-            if (cargo_is_full(m->cargo)) {
-                snprintf(buf, sizeof buf, "Cargo full %d/%d", m->cargo->count, m->cargo->capacity);
-            } else {
-                snprintf(buf, sizeof buf, "E: pick up");
-            }
-            label_at(dl, pt - ImVec2(0.0f, ImGui::GetTextLineHeight() + 8.0f), buf, IM_COL32(255, 255, 255, 255));
-        }
-    }
-}
 
 static void error_overlay(void) {
     ImGuiIO &io = ImGui::GetIO();
@@ -216,6 +171,85 @@ static ImVec2 card(const Bar &b, ImVec2 lo, ImVec2 hi, const char *title) {
     const float rule = lo.y + 6.0f * s + ts + 4.0f * s;
     b.dl->AddLine(ImVec2(lo.x + 10.0f * s, rule), ImVec2(hi.x - 10.0f * s, rule), fade(COL_CARD_EDGE, 0.7f), 1.0f * s);
     return ImVec2(lo.x + 10.0f * s, rule + 7.0f * s);
+}
+
+/* ---- World-anchored tags (stone masses, pickup prompts), in the bar's card style ---- */
+
+static Bar tag_style(void) {
+    Bar b;
+    b.s = fmaxf(layout_scale(ImGui::GetIO().DisplaySize), 0.95f); /* stay readable in small windows */
+    b.f = 15.0f * b.s;
+    b.dl = ImGui::GetForegroundDrawList();
+    return b;
+}
+
+static void tag_box(const Bar &b, ImVec2 lo, ImVec2 hi, ImU32 edge) {
+    b.dl->AddRectFilled(lo, hi, fade(COL_CARD, 0.92f), 4.0f * b.s);
+    b.dl->AddRect(lo, hi, edge, 4.0f * b.s, 1.0f * b.s);
+}
+
+/* A short value ("212 kg") centered on center. */
+static void world_tag(const Bar &b, ImVec2 center, const char *text, ImU32 col, ImU32 edge) {
+    const float size = b.f;
+    const float w = text_w(s_font_mono, size, text);
+    const ImVec2 pad(7.0f * b.s, 3.0f * b.s);
+    const ImVec2 half(0.5f * w, 0.5f * size);
+    tag_box(b, center - half - pad, center + half + pad, edge);
+    put(b, s_font_mono, size, center - half, col, text);
+}
+
+/* A keycap prompt ("[E] pick up") centered on center. */
+static void world_prompt(const Bar &b, ImVec2 center, const char *key, const char *label) {
+    const float s = b.s;
+    const float ks = b.f * 0.8f;
+    const float kw = fmaxf(text_w(s_font_mono, ks, key) + 8.0f * s, ks + 4.0f * s);
+    const float w = kw + 5.0f * s + text_w(s_font_body, ks, label);
+    const float h = ks + 4.0f * s;
+    const ImVec2 lo(center.x - 0.5f * w, center.y - 0.5f * h);
+    const ImVec2 pad(6.0f * s, 3.0f * s);
+    tag_box(b, lo - pad, lo + ImVec2(w, h) + pad, COL_CARD_EDGE);
+    key_hint(b, lo, key, label);
+}
+
+static void stone_labels(const HudModel *m) {
+    if (!m->scatter || !m->view_proj || (m->state != MATCH_DRIVING && m->state != MATCH_AIMING)) {
+        return;
+    }
+    const Bar b = tag_style();
+    const float above = b.f + 14.0f * b.s; /* prompt sits this far above its tag */
+    if (m->nearest_cache >= 0) {
+        const b3Vec3 c = m->scatter->caches[m->nearest_cache].pos;
+        ImVec2 pt;
+        if (project(m, c.x, c.y + 1.2f, c.z, &pt)) {
+            world_tag(b, pt, "Cache", COL_GOLD, COL_GOLD);
+            world_prompt(b, pt - ImVec2(0.0f, above), "E", "open cache");
+        }
+    }
+    for (int i = 0; i < m->scatter->stone_count; ++i) {
+        const ScatterStone &st = m->scatter->stones[i];
+        const float dx = st.pos.x - m->treb_pos.x;
+        const float dz = st.pos.z - m->treb_pos.z;
+        if (dx * dx + dz * dz > m->pickup_radius * m->pickup_radius) {
+            continue;
+        }
+        ImVec2 pt;
+        if (!project(m, st.pos.x, st.pos.y + 1.2f, st.pos.z, &pt)) {
+            continue;
+        }
+        const bool nearest = i == m->nearest_stone;
+        char buf[48];
+        snprintf(buf, sizeof buf, "%.0f kg", static_cast<double>(st.mass));
+        world_tag(b, pt, buf, nearest ? COL_GOLD : COL_TEXT, nearest ? COL_GOLD : COL_CARD_EDGE);
+        if (nearest && m->cargo) {
+            const ImVec2 at = pt - ImVec2(0.0f, above);
+            if (cargo_is_full(m->cargo)) {
+                snprintf(buf, sizeof buf, "Cargo full %d/%d", m->cargo->count, m->cargo->capacity);
+                world_tag(b, at, buf, IM_COL32(240, 120, 100, 255), IM_COL32(240, 120, 100, 255));
+            } else {
+                world_prompt(b, at, "E", "pick up");
+            }
+        }
+    }
 }
 
 static const char *state_title(MatchState st) {
@@ -1012,6 +1046,8 @@ static void shot_graph_window(const HudModel *m) {
         ImGui::Text("%s  %.1f s   release %.0f m/s   peak %.0f m", s->recording ? "In flight" : "Last shot",
                     static_cast<double>(s->samples[s->count - 1].t), static_cast<double>(s->samples[0].speed),
                     static_cast<double>(peak));
+        ImGui::SameLine();
+        ImGui::TextDisabled("  G: hide");
         ImPlotSpec spec;
         spec.Stride = sizeof(ShotSample);
         const ImPlotAxisFlags fit = ImPlotAxisFlags_AutoFit;
@@ -1103,7 +1139,9 @@ void hud_frame(const HudModel *m, HudDebug *debug, HudActions *act) {
         s_flash = fmaxf(s_flash - ImGui::GetIO().DeltaTime, 0.0f);
         bottom_bar(m);
         stone_labels(m);
-        shot_graph_window(m);
+        if (m->show_shot_graph) {
+            shot_graph_window(m);
+        }
         result_overlay(m);
     }
     debug_window(m, debug);

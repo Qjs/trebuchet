@@ -49,6 +49,7 @@ typedef struct HudModel {
 
     /* Shot graph: the latest shot's flight record (skipped when NULL or nearly empty) */
     const ShotLog *shot;
+    bool show_shot_graph; /* G toggles */
 
     /* Run */
     const Run *run;             /* NULL on the error frame */

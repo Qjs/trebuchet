@@ -11,6 +11,7 @@ typedef struct InputState {
     bool enter_pressed;
     bool r_pressed;
     bool q_pressed; /* cycle cargo */
+    bool g_pressed; /* toggle the shot graph */
     bool e_pressed;
     bool f1_pressed;
     bool lmb_down; /* held */

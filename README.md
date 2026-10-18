@@ -42,6 +42,7 @@ cmake --build build-web -j
 | E | pick up nearby stone / open cache | pick up nearby stone / open cache |
 | Q | - | next stone in cargo |
 | R | rescue: rig back upright at spawn | rescue |
+| G | show / hide the shot graph | show / hide the shot graph |
 | F1 | debug panel | |
 
 After a win, R opens the workshop; after a defeat, R starts a new run.
