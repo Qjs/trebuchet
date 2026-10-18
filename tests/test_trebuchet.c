@@ -1,3 +1,4 @@
+#include "world/run.h"
 #include "world/shot_log.h"
 #include "world/trebuchet.h"
 #include "unity.h"
@@ -508,4 +509,38 @@ void test_trebuchet_reset_pose_restores_rig(void) {
     TEST_ASSERT_EQUAL_INT(ARM_COCKED, t.arm_state);
     TEST_ASSERT_FLOAT_WITHIN(0.05f, TREB_ARM_REST, trebuchet_arm_angle(&t));
     physics_shutdown(&p);
+}
+
+/* Release speed with every upgrade owned: the preview must stay within 10% of the measured throw. */
+static float measured_release_speed(const TrebuchetSpec *spec, float mass, float *predicted) {
+    Physics p;
+    Trebuchet t;
+    treb_setup_spec(&p, &t, spec);
+    TrebuchetInput brace = {.brace = true};
+    treb_sim(&p, &t, &brace, 1.0f);
+    TEST_ASSERT_TRUE(trebuchet_load_stone(&t, mass));
+    treb_sim(&p, &t, &brace, 0.5f);
+    *predicted = b3Length(trebuchet_predict_release_velocity(&t, 1.0f));
+    TEST_ASSERT_TRUE(trebuchet_fire(&t, 1.0f));
+    float v = 0.0f;
+    for (int i = 0; i < 300 && v == 0.0f; ++i) {
+        treb_step(&p, &t, &brace);
+        if (t.just_released) {
+            v = b3Length(t.release_velocity);
+        }
+    }
+    physics_shutdown(&p);
+    return v;
+}
+
+void test_trebuchet_preview_with_all_upgrades(void) {
+    TrebuchetSpec base = trebuchet_default_spec();
+    TrebuchetSpec spec = run_spec(&base, (1u << UPG_COUNT) - 1u);
+    const float masses[2] = {157.0f, 400.0f};
+    for (int i = 0; i < 2; ++i) {
+        float predicted = 0.0f;
+        float v = measured_release_speed(&spec, masses[i], &predicted);
+        TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, v);
+        TEST_ASSERT_FLOAT_WITHIN(0.10f * v, v, predicted);
+    }
 }

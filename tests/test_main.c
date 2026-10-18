@@ -36,6 +36,7 @@ void test_trebuchet_spec_counterweight_mass(void);
 void test_trebuchet_spec_extra_chassis_mass(void);
 void test_trebuchet_spec_gearing_faster(void);
 void test_trebuchet_reset_pose_restores_rig(void);
+void test_trebuchet_preview_with_all_upgrades(void);
 void test_castle_stands_on_its_own(void);
 void test_castle_tilted_block_reports_toppled(void);
 void test_castle_dropped_block_reports_toppled(void);
@@ -85,6 +86,14 @@ void test_cargo_respects_capacity(void);
 void test_cargo_capacity_is_clamped(void);
 void test_cargo_cycle_wraps(void);
 void test_cargo_take_selected_removes_and_clamps(void);
+/* test_run.c */
+void test_run_start_resets(void);
+void test_run_buy_rules(void);
+void test_run_buy_respects_mass_capacity(void);
+void test_run_refund_only_this_visit(void);
+void test_run_award_minimal_win(void);
+void test_run_award_all_bonuses(void);
+void test_run_spec_identity_and_each_upgrade(void);
 /* test_scatter.c */
 void test_scatter_is_deterministic(void);
 void test_scatter_stones_respect_rules(void);
@@ -124,6 +133,7 @@ int main(void) {
     RUN_TEST(test_trebuchet_spec_extra_chassis_mass);
     RUN_TEST(test_trebuchet_spec_gearing_faster);
     RUN_TEST(test_trebuchet_reset_pose_restores_rig);
+    RUN_TEST(test_trebuchet_preview_with_all_upgrades);
     RUN_TEST(test_castle_stands_on_its_own);
     RUN_TEST(test_castle_tilted_block_reports_toppled);
     RUN_TEST(test_castle_dropped_block_reports_toppled);
@@ -171,6 +181,13 @@ int main(void) {
     RUN_TEST(test_cargo_capacity_is_clamped);
     RUN_TEST(test_cargo_cycle_wraps);
     RUN_TEST(test_cargo_take_selected_removes_and_clamps);
+    RUN_TEST(test_run_start_resets);
+    RUN_TEST(test_run_buy_rules);
+    RUN_TEST(test_run_buy_respects_mass_capacity);
+    RUN_TEST(test_run_refund_only_this_visit);
+    RUN_TEST(test_run_award_minimal_win);
+    RUN_TEST(test_run_award_all_bonuses);
+    RUN_TEST(test_run_spec_identity_and_each_upgrade);
     RUN_TEST(test_scatter_is_deterministic);
     RUN_TEST(test_scatter_stones_respect_rules);
     RUN_TEST(test_scatter_nearest_stone_and_remove);
