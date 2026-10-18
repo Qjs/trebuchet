@@ -1259,7 +1259,7 @@ static void pause_menu(const HudModel *m, HudActions *act) {
     if (begin_menu("Paused", 340.0f, 120.0f)) {
         centered_text(s_font_title, 22.0f * s, COL_BRASS, "PAUSED");
         if (m->range) {
-            centered_text(s_font_body, 14.0f * s, COL_DIM, "Range: nothing here affects your runs");
+            centered_text(s_font_body, 14.0f * s, COL_DIM, "Range");
         } else if (m->run) {
             char line[64];
             snprintf(line, sizeof line, "%s  |  island %d  |  score %d", m->run->mode == RUN_ENDLESS ? "Endless" : "Campaign",
@@ -1324,7 +1324,7 @@ static void range_panel(const HudModel *m, HudActions *act) {
         ImGui::TextColored(col4(COL_BRASS), "RANGE");
         ImGui::PopFont();
         ImGui::PushFont(s_font_body, 14.0f * s);
-        ImGui::TextColored(col4(COL_DIM), "Markers every %.0f m. Nothing here affects runs.", static_cast<double>(RANGE_MARKER_STEP));
+        ImGui::TextColored(col4(COL_DIM), "Markers every %.0f m.", static_cast<double>(RANGE_MARKER_STEP));
         ImGui::PushItemWidth(-130.0f * s);
         ImGui::SliderFloat("Stone (Q/E)", act->range_mass, RANGE_MASS_MIN, RANGE_MASS_MAX, "%.0f kg");
         ImGui::SeparatorText("Build (rebuilds the rig)");
