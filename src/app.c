@@ -268,7 +268,7 @@ static void update_world(App *a, float dt) {
             run_preview_next_castle(&a->run, &a->next_castle);
             a->workshop = true;
         } else if (s == MATCH_LOST) {
-            run_start(&a->run, a->match.seed + 1u); /* defeat ends the run */
+            run_start(&a->run, a->match.seed + 1u, a->run.mode); /* defeat ends the run */
             app_new_match(a, a->match.seed + 1u);
         } else {
             rescue_rig(a);
@@ -694,7 +694,7 @@ App *app_create(uint32_t seed) {
     a->water = upload_and_free(v, n);
 
     camera_init(&a->camera);
-    run_start(&a->run, seed);
+    run_start(&a->run, seed, RUN_CAMPAIGN);
     a->show_shot_graph = true;
     a->debug = (HudDebug){.show = false, .time_scale = 1.0f, .seed_input = (int)seed,
                           .regenerate = false, .spec = trebuchet_default_spec(),

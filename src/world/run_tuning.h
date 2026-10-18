@@ -77,6 +77,7 @@
  * Tier t's band: D in [1 + BAND_LO (t - 1), that + BAND_WIDTH]; keep BAND_WIDTH < BAND_LO so bands never overlap. */
 #define TREB_CASTLE_TUNING(X)                     \
     X(RUN_ISLANDS_PER_TIER, int, 2)               \
+    X(RUN_CAMPAIGN_ISLANDS, int, 12)              \
     X(RUN_TIER_REWARD_STEP, float, 0.5f)          \
     X(CASTLE_BAND_LO, float, 0.5f)                \
     X(CASTLE_BAND_WIDTH, float, 0.4f)             \

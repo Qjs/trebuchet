@@ -11,8 +11,17 @@ const UpgradeInfo UPGRADES[UPG_COUNT] = {TREB_UPGRADES(TREB_UPGRADE_INFO)};
 const RewardInfo REWARDS[REWARD_COUNT] = {TREB_REWARDS(TREB_REWARD_INFO)};
 #undef TREB_REWARD_INFO
 
-void run_start(Run *r, uint32_t castle_seed) {
-    *r = (Run){.island = 1, .castle_seed = castle_seed, .castle = castle_genome_base()};
+void run_start(Run *r, uint32_t castle_seed, RunMode mode) {
+    *r = (Run){.mode = mode, .island = 1, .castle_seed = castle_seed, .castle = castle_genome_base()};
+}
+
+bool run_campaign_won(const Run *r) {
+    return r->mode == RUN_CAMPAIGN && !r->campaign_cleared && r->island == RUN_CAMPAIGN_ISLANDS;
+}
+
+void run_keep_going(Run *r) {
+    r->mode = RUN_ENDLESS;
+    r->campaign_cleared = true;
 }
 
 static int tier_of(int island) {

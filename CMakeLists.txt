@@ -38,6 +38,7 @@ add_library(treb_core STATIC
     src/world/shot_log.c
     src/world/cargo.c
     src/world/run.c
+    src/world/settings.c
 )
 target_include_directories(treb_core PUBLIC src)
 target_link_libraries(treb_core PUBLIC mapgenq box3d::box3d m)
