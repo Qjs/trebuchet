@@ -54,7 +54,12 @@ go to the next island.
 
 The game opens on the main menu. **New Campaign** is 12 islands to a victory
 screen, after which you can keep going as endless; **Endless** has no finish.
-Esc pauses (Resume, Options, Abandon run, Quit). Options (controls, display,
+**Range** is a sandbox proving ground: a flat field with knockable marker
+slabs every 50 m out to 500 m, a braced trebuchet with unlimited stones (Q/E
+or the slider set the mass), any upgrade levels you like, and each shot's
+distance to its first impact (last and best). R resets the field. Nothing on
+the range affects your runs. Esc pauses (Resume, Options, Abandon run or
+Leave range, Quit). Options (controls, display,
 audio volumes) and your bests are saved: natively in the SDL pref dir
 (`~/.local/share/QED Laboratory/Trebuchet/trebuchet.cfg` on Linux), in
 `localStorage` on the web.

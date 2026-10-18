@@ -16,6 +16,7 @@
 #include "world/island.h"
 #include "world/match.h"
 #include "world/placement.h"
+#include "world/range.h"
 #include "world/run.h"
 #include "world/scatter.h"
 #include "world/settings.h"
@@ -51,6 +52,11 @@ static const float COLOR_GHOST[4] = {0.92f, 0.95f, 1.0f, 0.6f};
 static const float COLOR_IMPACT[4] = {1.0f, 0.45f, 0.3f, 0.9f};
 static const float COLOR_CRATE[4] = {0.72f, 0.52f, 0.26f, 1.0f};
 static const float COLOR_BANNER[4] = {0.85f, 0.15f, 0.12f, 1.0f};
+static const float COLOR_MARKER_A[4] = {0.82f, 0.22f, 0.18f, 1.0f};
+static const float COLOR_MARKER_B[4] = {0.92f, 0.90f, 0.86f, 1.0f};
+static const float RANGE_BLOCK_DENSITY = 10.0f;
+static const float RANGE_RELOAD_AFTER_IMPACT = 1.5f; /* s a landed stone lingers before the next loads */
+
 static const float CRATE_HALF = 0.3f;
 
 struct App {
@@ -95,6 +101,16 @@ struct App {
     bool quit_requested;
     Settings settings;
     Bests bests;
+    /* Range mode: a flat proving ground instead of an island (no castle, cargo or rewards). */
+    bool range;
+    RangeLayout range_layout;
+    b3BodyId range_blocks[RANGE_MARKER_COUNT];
+    Run range_build;      /* sandbox upgrade levels (only level[] is used) */
+    float range_mass;     /* kg, the stone every shot loads */
+    float range_last;     /* m, the last shot's distance; < 0 none yet */
+    float range_best;
+    bool range_measured;  /* the latest shot's distance is in */
+    float range_impact_age;
     CastleMutationLog next_castle; /* workshop preview of the next island's castle growth */
     bool world_live;
     uint32_t last_seed; /* last seed app_new_match tried; R retries last_seed + 1 after a failure */
@@ -138,6 +154,7 @@ static void app_free_world(App *a) {
 
 static bool app_new_match(App *a, uint32_t seed) {
     app_free_world(a);
+    a->range = false;
     for (int attempt = 0; attempt < MAX_SEED_ATTEMPTS; ++attempt, ++seed) {
         IslandParams ip = island_default_params(seed);
         if (!island_generate(&a->island, &ip)) {
@@ -227,6 +244,161 @@ static void sync_loaded_stone(App *a) {
     } else if (a->match.state == MATCH_AIMING && !t->stone_loaded && !t->stone_in_flight &&
                a->cargo.count > 0) {
         trebuchet_load_stone(t, cargo_selected_mass(&a->cargo)); /* no-op until the arm is cocked */
+    }
+}
+
+/* W/S: launch elevation (90 deg - release_angle, so W raises the arc by lowering the release angle).
+ * A/D: rotate the braced rig. */
+static void aim_controls(App *a, float dt, float fwd, float side, TrebuchetInput *ti) {
+    a->treb.release_angle =
+        clampf(a->treb.release_angle - fwd * AIM_ANGLE_RATE * dt, TREB_RELEASE_MIN, TREB_RELEASE_MAX);
+    ti->aim_yaw_nudge = side;
+}
+
+/* Space/LMB charges while held (once a stone is loaded and the legs are planted) and fires on release.
+ * True when the trebuchet accepted the shot. */
+static bool charge_and_fire(App *a, float dt) {
+    const InputState *in = &a->input;
+    bool fire_held = in->space_down || in->lmb_down;
+    if (fire_held && (a->charging || (a->treb.stone_loaded && trebuchet_legs_planted(&a->treb)))) {
+        a->charging = true;
+        a->power = fminf(a->power + dt / POWER_CHARGE_SECONDS, 1.0f);
+        return false;
+    }
+    if (!a->charging) {
+        return false;
+    }
+    bool fired = trebuchet_fire(&a->treb, a->power);
+    if (fired) {
+        a->pending_launch = (ShotLaunch){
+            .elevation_deg = 90.0f - a->treb.release_angle * (180.0f / B3_PI),
+            .power = fmaxf(a->power, 0.2f), /* trebuchet_fire's floor */
+            .mass = a->treb.stone_mass,
+            .yaw = trebuchet_yaw(&a->treb),
+            .pos = trebuchet_predict_release_point(&a->treb),
+        };
+    }
+    a->charging = false;
+    a->power = 0.0f;
+    return fired;
+}
+
+/* ---- Range mode ---- */
+
+static b3Vec3 range_block_center(const App *a, int k) {
+    b3Vec3 m = a->range_layout.markers[k];
+    return (b3Vec3){m.x, m.y + RANGE_BLOCK_HALF_Y + 0.01f, m.z};
+}
+
+/* R on the range: slabs back up, rig back to its mark, the stone in hand reloaded. */
+static void range_reset(App *a) {
+    for (int k = 0; k < RANGE_MARKER_COUNT; ++k) {
+        b3Body_SetTransform(a->range_blocks[k], range_block_center(a, k), b3Quat_identity);
+        b3Body_SetLinearVelocity(a->range_blocks[k], b3Vec3_zero);
+        b3Body_SetAngularVelocity(a->range_blocks[k], b3Vec3_zero);
+    }
+    if (a->treb.stone_loaded) {
+        trebuchet_unload_stone(&a->treb);
+    }
+    trebuchet_despawn_stone(&a->treb);
+    trebuchet_reset_pose(&a->treb, a->range_layout.treb_pos, a->range_layout.treb_yaw);
+    a->charging = false;
+    a->power = 0.0f;
+}
+
+/* Builds the proving ground with the sandbox build. */
+static bool app_new_range(App *a) {
+    app_free_world(a);
+    if (!range_make_field(&a->island)) {
+        return false;
+    }
+    a->range_layout = range_layout(&a->island);
+    const RangeLayout *l = &a->range_layout;
+    a->placement = (Placement){.castle_base = l->markers[RANGE_MARKER_COUNT - 1], .treb_pos = l->treb_pos,
+                               .treb_yaw = l->treb_yaw};
+    a->scatter = (Scatter){0};
+    a->castle = (Castle){0};
+    physics_init(&a->physics);
+    TerrainDesc td = island_terrain_desc(&a->island);
+    int n = 0;
+    Vertex *v = physics_create_terrain(&a->physics, &td) ? meshgen_terrain(&a->island, &n) : NULL;
+    if (!v) {
+        physics_shutdown(&a->physics);
+        island_free(&a->island);
+        return false;
+    }
+    TrebuchetSpec spec = run_spec(&a->debug.spec, &a->range_build);
+    trebuchet_build(&a->treb, &a->physics, &spec, l->treb_pos, l->treb_yaw, a->island.sea_level - 1.0f);
+    b3Vec3 half = {RANGE_BLOCK_HALF_X, RANGE_BLOCK_HALF_Y, RANGE_BLOCK_HALF_Z};
+    for (int k = 0; k < RANGE_MARKER_COUNT; ++k) {
+        a->range_blocks[k] =
+            physics_create_box(&a->physics, range_block_center(a, k), b3Quat_identity, half, RANGE_BLOCK_DENSITY, 0.8f, true);
+    }
+    cargo_init(&a->cargo, spec.cargo_capacity);
+    a->nearest_stone = -1;
+    a->nearest_cache = -1;
+    match_start(&a->match, a->match.seed);
+    a->match.state = MATCH_AIMING; /* braced for good: no driving, no win or loss */
+    a->terrain = upload_and_free(v, n);
+    a->minimap_tex = minimap_upload(&a->island);
+    shot_log_clear(&a->shot);
+    a->camera.snapped = false;
+    a->accumulator = 0.0f;
+    a->power = 0.0f;
+    a->charging = false;
+    a->range = true;
+    a->range_last = -1.0f;
+    a->range_best = -1.0f;
+    a->range_measured = true;
+    a->world_live = true;
+    return true;
+}
+
+/* Range: stationary aiming, unlimited stones of range_mass, distances from the first impact. */
+static void update_range(App *a, float dt) {
+    const InputState *in = &a->input;
+    if (in->r_pressed) {
+        range_reset(a);
+    }
+    if (!a->charging && (in->q_pressed || in->e_pressed)) {
+        float step = in->e_pressed ? RANGE_MASS_STEP : -RANGE_MASS_STEP;
+        a->range_mass = clampf(a->range_mass + step, RANGE_MASS_MIN, RANGE_MASS_MAX);
+    }
+    if (!a->charging && a->treb.stone_loaded && a->treb.stone_mass != a->range_mass) {
+        trebuchet_unload_stone(&a->treb); /* Q/E or the slider changed it: reload at the new mass */
+    }
+    TrebuchetInput ti = {.brace = true};
+    aim_controls(a, dt, key_axis(in->key_w, in->key_s), key_axis(in->key_a, in->key_d), &ti);
+    charge_and_fire(a, dt);
+
+    a->accumulator += dt;
+    int steps = 0;
+    while (a->accumulator >= PHYSICS_DT && steps < MAX_STEPS_PER_FRAME) {
+        trebuchet_apply_input(&a->treb, &ti, PHYSICS_DT);
+        physics_step(&a->physics, PHYSICS_DT);
+        trebuchet_update(&a->treb, PHYSICS_DT);
+        record_shot(a);
+        if (a->treb.just_released) {
+            a->range_measured = false;
+            a->range_impact_age = 0.0f;
+        }
+        a->accumulator -= PHYSICS_DT;
+        ++steps;
+    }
+    if (steps == MAX_STEPS_PER_FRAME) {
+        a->accumulator = 0.0f;
+    }
+    if (a->treb.stone_in_flight && a->shot.impact >= 0 && (a->range_impact_age += dt) > RANGE_RELOAD_AFTER_IMPACT) {
+        trebuchet_despawn_stone(&a->treb);
+        shot_log_end(&a->shot);
+    }
+    if (!a->range_measured && !a->shot.recording && a->shot.count > 0) {
+        a->range_last = range_shot_distance(&a->shot, a->range_layout.treb_pos);
+        a->range_best = fmaxf(a->range_best, a->range_last);
+        a->range_measured = true;
+    }
+    if (!a->treb.stone_loaded && !a->treb.stone_in_flight) {
+        trebuchet_load_stone(&a->treb, a->range_mass); /* no-op until the arm is cocked */
     }
 }
 
@@ -357,33 +529,13 @@ static void update_world(App *a, float dt) {
         a->charging = false;
         a->power = 0.0f;
     } else if (next_aiming) {
-        /* Launch elevation is 90 deg - release_angle, so W (raise elevation) lowers the release angle. */
-        a->treb.release_angle =
-            clampf(a->treb.release_angle - fwd * AIM_ANGLE_RATE * dt, TREB_RELEASE_MIN, TREB_RELEASE_MAX);
-        ti.aim_yaw_nudge = side;
+        aim_controls(a, dt, fwd, side, &ti);
         if (in->q_pressed && a->cargo.count > 1 && a->treb.stone_loaded && !a->charging) {
             if (trebuchet_unload_stone(&a->treb)) {
                 cargo_cycle(&a->cargo);
             }
         }
-        bool fire_held = in->space_down || in->lmb_down;
-        if (fire_held && (a->charging || (a->treb.stone_loaded && trebuchet_legs_planted(&a->treb)))) {
-            a->charging = true;
-            a->power = fminf(a->power + dt / POWER_CHARGE_SECONDS, 1.0f);
-        } else if (a->charging) {
-            mi.fire_pressed = trebuchet_fire(&a->treb, a->power);
-            if (mi.fire_pressed) {
-                a->pending_launch = (ShotLaunch){
-                    .elevation_deg = 90.0f - a->treb.release_angle * (180.0f / B3_PI),
-                    .power = fmaxf(a->power, 0.2f), /* trebuchet_fire's floor */
-                    .mass = a->treb.stone_mass,
-                    .yaw = trebuchet_yaw(&a->treb),
-                    .pos = trebuchet_predict_release_point(&a->treb),
-                };
-            }
-            a->charging = false;
-            a->power = 0.0f;
-        }
+        mi.fire_pressed = charge_and_fire(a, dt);
     }
 
     a->accumulator += dt;
@@ -464,6 +616,11 @@ static void draw_world(App *a) {
         mat4_from_transform(cm, (b3Vec3){c->pos.x, c->pos.y + CRATE_HALF, c->pos.z}, b3Quat_identity,
                             (b3Vec3){CRATE_HALF, CRATE_HALF, CRATE_HALF});
         renderer_draw(&a->renderer, &a->cube, cm, show_range && i == a->nearest_cache ? COLOR_STONE_NEAREST : COLOR_CRATE);
+    }
+    for (int k = 0; a->range && k < RANGE_MARKER_COUNT; ++k) {
+        b3Vec3 half = {RANGE_BLOCK_HALF_X, RANGE_BLOCK_HALF_Y, RANGE_BLOCK_HALF_Z};
+        draw_part(a, &a->cube, b3Body_GetTransform(a->range_blocks[k]), b3Transform_identity, half,
+                  (k & 1) ? COLOR_MARKER_B : COLOR_MARKER_A);
     }
     for (int i = 0; i < a->castle.block_count; ++i) {
         const CastleBlock *b = &a->castle.blocks[i];
@@ -597,6 +754,12 @@ static HudModel hud_model(const App *a, const float *view_proj) {
         .settings = &a->settings,
         .bests = &a->bests,
         .best_flags = a->best_flags,
+        .range = a->range,
+        .range_mass = a->range_mass,
+        .range_last = a->range_last,
+        .range_best = a->range_best,
+        .range_markers = a->range_layout.markers,
+        .range_build = &a->range_build,
 #ifdef __EMSCRIPTEN__
         .web = true,
 #endif
@@ -675,6 +838,17 @@ static void start_run(App *a, RunMode mode) {
     app_new_match(a, seed);
 }
 
+static void start_range(App *a) {
+    a->workshop = false;
+    a->paused = false;
+    a->campaign_complete = false;
+    a->screen = HUD_SCREEN_PLAY;
+    camera_init(&a->camera);
+    if (!app_new_range(a)) {
+        fprintf(stderr, "could not build the range\n");
+    }
+}
+
 static void to_menu(App *a) {
     a->screen = HUD_SCREEN_MENU;
     a->paused = false;
@@ -691,10 +865,16 @@ static void apply_menus(App *a, const HudActions *act) {
     }
     if (act->new_campaign || act->new_endless) {
         start_run(a, act->new_campaign ? RUN_CAMPAIGN : RUN_ENDLESS);
+    } else if (act->new_range || (a->range && act->range_rebuild)) {
+        start_range(a); /* a build change rebuilds the rig and resets the field */
+    } else if (a->range && act->range_reset) {
+        range_reset(a);
     } else if (act->resume) {
         a->paused = false;
     } else if (act->abandon) {
-        record_endless(a);
+        if (!a->range) {
+            record_endless(a);
+        }
         to_menu(a);
     } else if (act->keep_going || (a->campaign_complete && a->input.enter_pressed && !a->paused)) {
         keep_going(a);
@@ -743,7 +923,8 @@ static bool render_frame(App *a, float dt) {
     draw_water(a);
 
     HudModel hm = hud_model(a, vp);
-    HudActions act = {.buy = -1, .refund = -1, .settings = &a->settings};
+    HudActions act = {.buy = -1, .refund = -1, .settings = &a->settings, .range_build = &a->range_build,
+                      .range_mass = &a->range_mass};
     bool keep_running = finish_frame(a, &hm, w, h, &act);
     apply_menus(a, &act);
     if (a->workshop && a->screen == HUD_SCREEN_PLAY && !a->paused) {
@@ -814,6 +995,8 @@ App *app_create(uint32_t seed) {
 
     camera_init(&a->camera);
     run_start(&a->run, seed, RUN_CAMPAIGN);
+    run_start(&a->range_build, 0u, RUN_ENDLESS);
+    a->range_mass = RANGE_MASS_DEFAULT;
     a->settings = settings_default();
     char saved[1024];
     if (storage_load(saved, sizeof saved)) {
@@ -908,6 +1091,8 @@ bool app_frame(App *a) {
     }
     if (!a->world_live && a->input.r_pressed) {
         app_new_match(a, a->last_seed + 1u);
+    } else if (a->world_live && a->range && a->screen == HUD_SCREEN_PLAY && !a->paused) {
+        update_range(a, dt * a->debug.time_scale);
     } else if (a->world_live && !a->workshop && a->screen == HUD_SCREEN_PLAY && !a->paused) {
         update_world(a, dt * a->debug.time_scale); /* an R restart inside may fail and free the world */
     }
