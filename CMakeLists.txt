@@ -30,6 +30,7 @@ add_library(treb_core STATIC
     src/physics/physics.c
     src/world/trebuchet.c
     src/world/castle.c
+    src/world/castle_genome.c
     src/world/island.c
     src/world/placement.c
     src/world/scatter.c

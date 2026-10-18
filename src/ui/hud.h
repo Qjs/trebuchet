@@ -56,6 +56,7 @@ typedef struct HudModel {
     const RewardLine *rewards;  /* the island just won (victory panel) */
     int reward_count;
     int nearest_cache;          /* cache that E would open, -1 none */
+    const CastleMutationLog *next_castle; /* workshop: mutations the next island's castle adds (count 0 = same castle) */
     bool show_caches;           /* Surveyor's Lens: caches near the rig on the minimap */
     float cache_reveal_radius;
 } HudModel;
@@ -73,6 +74,12 @@ typedef struct HudDebug {
     int seed_input;
     bool regenerate;    /* set by the panel; the app clears it after acting */
     TrebuchetSpec spec; /* applied on the next island */
+    /* Run cheats; the request flags are cleared by the app after acting. */
+    int tier_input;
+    int castle_seed_input;
+    bool jump_tier;  /* new island at the first island of tier_input, castle regrown from castle_seed_input */
+    bool add_scrap;
+    bool force_win;
 } HudDebug;
 
 bool hud_init(SDL_Window *window, SDL_GLContext gl, const char *glsl_version);

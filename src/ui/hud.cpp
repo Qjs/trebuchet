@@ -257,7 +257,11 @@ static ImU32 state_color(MatchState st) {
 static void status_card(const Bar &b, const HudModel *m, ImVec2 lo, ImVec2 hi) {
     const float s = b.s;
     char buf[32];
-    snprintf(buf, sizeof buf, "ISLAND %d", m->run ? m->run->island : 1);
+    if (m->run) {
+        snprintf(buf, sizeof buf, "ISLAND %d  |  TIER %d", m->run->island, run_tier(m->run));
+    } else {
+        snprintf(buf, sizeof buf, "ISLAND 1");
+    }
     ImVec2 o = card(b, lo, hi, buf);
     put(b, s_font_body, b.f * 1.35f, o, state_color(m->state), state_title(m->state));
     o.y += b.f * 1.35f + 6.0f * s;
@@ -699,6 +703,10 @@ static void result_overlay(const HudModel *m) {
     }
     float y = lo.y + 20.0f * s;
     put(b, s_font_title, b.f * 0.85f, ImVec2(cx, y), COL_BRASS, title, 0.5f);
+    if (won && m->run && run_tier(m->run) > 1) {
+        snprintf(title, sizeof title, "TIER %d  x%.1f", run_tier(m->run), static_cast<double>(run_tier_multiplier(m->run)));
+        put(b, s_font_title, b.f * 0.75f, ImVec2(hi.x - 20.0f * s, y), COL_GOLD, title, 1.0f);
+    }
     y += b.f * 0.85f + 8.0f * s;
     const float big = b.f * 2.4f;
     put(b, s_font_body, big, ImVec2(cx, y), accent, state_title(m->state), 0.5f);
@@ -868,7 +876,7 @@ static void workshop_window(const HudModel *m, HudActions *act) {
     const int cols = disp.x < 640.0f ? 2 : 3;
     const float width = fminf(cols == 3 ? 780.0f * s : 520.0f * s, disp.x - 24.0f);
     ImGui::SetNextWindowPos(disp * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, disp.y - 24.0f)); /* scrolls when short */
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col4(COL_CARD | IM_COL32_A_MASK));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, col4(IM_COL32(18, 22, 30, 255)));
     ImGui::PushStyleColor(ImGuiCol_Border, col4(fade(COL_BRASS, 0.8f)));
@@ -883,8 +891,9 @@ static void workshop_window(const HudModel *m, HudActions *act) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * s, 16.0f * s));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f * s, 8.0f * s));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * s, 5.0f * s));
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoMove;
     if (ImGui::Begin("Workshop", nullptr, flags)) {
         ImGui::PushFont(s_font_title, 15.0f * s);
         ImGui::TextColored(col4(COL_BRASS), "WORKSHOP");
@@ -936,6 +945,22 @@ static void workshop_window(const HudModel *m, HudActions *act) {
         }
 
         ImGui::Spacing();
+        if (m->next_castle && m->next_castle->count > 0) {
+            /* The next island starts a new tier: show how its castle grows. */
+            ImGui::PushFont(s_font_title, 14.0f * s);
+            ImGui::TextColored(col4(COL_BRASS), "NEXT CASTLE  |  TIER %d", run_tier(r) + 1);
+            ImGui::PopFont();
+            ImGui::SameLine();
+            ImGui::PushFont(s_font_body, 14.0f * s);
+            char grow[160];
+            int n = 0;
+            for (int i = 0; i < m->next_castle->count && n < static_cast<int>(sizeof grow) - 32; ++i) {
+                n += snprintf(grow + n, sizeof grow - static_cast<size_t>(n), "%s+ %s", i ? "   " : "",
+                              CASTLE_MUTATION_LABELS[m->next_castle->applied[i]]);
+            }
+            ImGui::TextColored(col4(IM_COL32(230, 150, 110, 255)), "%s", grow);
+            ImGui::PopFont();
+        }
         ImGui::PushFont(s_font_body, 14.0f * s);
         ImGui::TextColored(col4(COL_DIM), "Levels bought this visit can be removed. Unspent Scrap carries over.");
         ImGui::PopFont();
@@ -1030,6 +1055,24 @@ static void debug_window(const HudModel *m, HudDebug *d) {
         ImGui::InputInt("Seed", &d->seed_input);
         if (ImGui::Button("Regenerate island")) {
             d->regenerate = true;
+        }
+        ImGui::SeparatorText("Run");
+        if (m->run) {
+            ImGui::Text("Island %d  tier %d  castle D %.2f  seed %u", m->run->island, run_tier(m->run),
+                        static_cast<double>(castle_difficulty(&m->run->castle)), m->run->castle_seed);
+        }
+        ImGui::SliderInt("Tier", &d->tier_input, 1, 8);
+        ImGui::InputInt("Castle seed", &d->castle_seed_input);
+        if (ImGui::Button("Jump to tier")) {
+            d->jump_tier = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("+500 Scrap")) {
+            d->add_scrap = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Win island")) {
+            d->force_win = true;
         }
         ImGui::SeparatorText("Trebuchet spec (next island)");
         ImGui::SliderFloat("Arm length", &d->spec.arm_length, 4.0f, 14.0f);

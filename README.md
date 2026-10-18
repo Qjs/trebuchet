@@ -57,7 +57,12 @@ each dearer than the last: counterweight, arm, gearing, wheels, ammo slots,
 lens and a reinforced chassis. They change the rig's real physics and are
 limited by an equipment mass budget (8 units, raised by the chassis track).
 
-All prices, rewards and upgrade effects are X-macro tables in
+Every two islands the castle grows a tier: the run's castle genome mutates
+(wider or taller keep, heavier crown or shaft, plinth steps, wall courses in
+front, buttresses behind) toward a target difficulty, and rewards scale with
+the tier. The workshop previews what the next castle adds.
+
+All prices, rewards, upgrade effects and castle growth are X-macro tables in
 `src/world/run_tuning.h`: edit and rebuild to retune.
 
 ## Dev

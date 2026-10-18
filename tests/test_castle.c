@@ -15,8 +15,9 @@ void test_castle_stands_on_its_own(void) {
     physics_init(&p);
     TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
     Castle c;
-    castle_build(&c, &p, 1u, (b3Vec3){0.0f, 0.0f, 0.0f});
-    TEST_ASSERT_EQUAL_INT(2, c.block_count);
+    CastleGenome g = castle_genome_base();
+    castle_build(&c, &p, &g, (b3Vec3){0.0f, 0.0f, 0.0f}, 0.0f);
+    TEST_ASSERT_EQUAL_INT(4, c.block_count); /* shaft, crown, banner pole and flag */
     castle_sim(&p, 5.0f);
     TEST_ASSERT_FALSE(castle_is_toppled(&c));
     physics_shutdown(&p);
@@ -27,7 +28,8 @@ void test_castle_tilted_block_reports_toppled(void) {
     physics_init(&p);
     TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
     Castle c;
-    castle_build(&c, &p, 1u, (b3Vec3){0.0f, 0.0f, 0.0f});
+    CastleGenome g = castle_genome_base();
+    castle_build(&c, &p, &g, (b3Vec3){0.0f, 0.0f, 0.0f}, 0.0f);
     b3BodyId keep = c.blocks[c.keep_index].body;
     b3Body_SetTransform(keep, b3Body_GetPosition(keep),
                         b3MakeQuatFromAxisAngle(b3Vec3_axisX, 70.0f * (B3_PI / 180.0f)));
@@ -40,7 +42,8 @@ void test_castle_dropped_block_reports_toppled(void) {
     physics_init(&p);
     TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
     Castle c;
-    castle_build(&c, &p, 1u, (b3Vec3){0.0f, 0.0f, 0.0f});
+    CastleGenome g = castle_genome_base();
+    castle_build(&c, &p, &g, (b3Vec3){0.0f, 0.0f, 0.0f}, 0.0f);
     CastleBlock *b = &c.blocks[c.keep_index];
     b3Vec3 low = {b->start_pos.x, b->start_pos.y - b->half.y - 0.5f, b->start_pos.z};
     b3Body_SetTransform(b->body, low, b3Quat_identity);
@@ -71,7 +74,8 @@ static bool castle_after_hit(float y, float descent_deg, float speed) {
     physics_init(&p);
     TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
     Castle c;
-    castle_build(&c, &p, 1u, (b3Vec3){0.0f, 0.0f, 0.0f});
+    CastleGenome g = castle_genome_base();
+    castle_build(&c, &p, &g, (b3Vec3){0.0f, 0.0f, 0.0f}, 0.0f);
     castle_sim(&p, 0.5f);
     fire_stone(&p, y, descent_deg, speed);
     castle_sim(&p, 5.0f);
@@ -85,7 +89,8 @@ void test_castle_crown_shares_keep_body(void) {
     physics_init(&p);
     TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
     Castle c;
-    castle_build(&c, &p, 1u, (b3Vec3){0.0f, 0.0f, 0.0f});
+    CastleGenome g = castle_genome_base();
+    castle_build(&c, &p, &g, (b3Vec3){0.0f, 0.0f, 0.0f}, 0.0f);
     const CastleBlock *shaft = &c.blocks[c.keep_index];
     const CastleBlock *crown = &c.blocks[1];
     TEST_ASSERT_TRUE(B3_ID_EQUALS(shaft->body, crown->body));

@@ -11,8 +11,20 @@ const UpgradeInfo UPGRADES[UPG_COUNT] = {TREB_UPGRADES(TREB_UPGRADE_INFO)};
 const RewardInfo REWARDS[REWARD_COUNT] = {TREB_REWARDS(TREB_REWARD_INFO)};
 #undef TREB_REWARD_INFO
 
-void run_start(Run *r) {
-    *r = (Run){.island = 1};
+void run_start(Run *r, uint32_t castle_seed) {
+    *r = (Run){.island = 1, .castle_seed = castle_seed, .castle = castle_genome_base()};
+}
+
+static int tier_of(int island) {
+    return (island - 1) / RUN_ISLANDS_PER_TIER + 1;
+}
+
+int run_tier(const Run *r) {
+    return tier_of(r->island);
+}
+
+float run_tier_multiplier(const Run *r) {
+    return 1.0f + RUN_TIER_REWARD_STEP * (float)(run_tier(r) - 1);
 }
 
 int run_level_cost(UpgradeId id, int level) {
@@ -89,7 +101,28 @@ void run_begin_visit(Run *r) {
     }
 }
 
-void run_next_island(Run *r) {
+CastleGenome run_preview_next_castle(const Run *r, CastleMutationLog *log) {
+    CastleGenome g = r->castle;
+    int next = tier_of(r->island + 1);
+    if (next != run_tier(r)) {
+        castle_genome_grow(&g, next, r->castle_seed, log);
+    } else if (log) {
+        log->count = 0;
+    }
+    return g;
+}
+
+void run_jump_to_tier(Run *r, int tier) {
+    tier = tier < 1 ? 1 : tier;
+    r->castle = castle_genome_base();
+    for (int t = 2; t <= tier; ++t) {
+        castle_genome_grow(&r->castle, t, r->castle_seed, NULL);
+    }
+    r->island = (tier - 1) * RUN_ISLANDS_PER_TIER + 1;
+}
+
+void run_next_island(Run *r, CastleMutationLog *log) {
+    r->castle = run_preview_next_castle(r, log);
     ++r->island;
 }
 
@@ -113,8 +146,12 @@ TrebuchetSpec run_spec(const TrebuchetSpec *base, const Run *r) {
     return s;
 }
 
+static int scaled(const Run *r, int v) {
+    return (int)lroundf((float)v * run_tier_multiplier(r));
+}
+
 static int add_line(Run *r, RewardLine *out, int n, RewardId id, int count, int score) {
-    out[n] = (RewardLine){id, count, REWARDS[id].scrap * count, score};
+    out[n] = (RewardLine){id, count, scaled(r, REWARDS[id].scrap * count), scaled(r, score)};
     r->scrap += out[n].scrap;
     r->score += out[n].score;
     return n + 1;
@@ -131,10 +168,7 @@ int run_award(Run *r, const IslandStats *st, RewardLine out[REWARD_COUNT]) {
     if (st->seconds <= RUN_PAR_SECONDS) {
         /* Scrap is a flat bonus; score pays per whole second under par. */
         int under = (int)floorf(RUN_PAR_SECONDS - st->seconds);
-        out[n] = (RewardLine){REWARD_FAST, 1, REWARDS[REWARD_FAST].scrap, REWARDS[REWARD_FAST].score * under};
-        r->scrap += out[n].scrap;
-        r->score += out[n].score;
-        ++n;
+        n = add_line(r, out, n, REWARD_FAST, 1, REWARDS[REWARD_FAST].score * under);
     }
     if (st->stones_in_cargo > 0) {
         n = add_line(r, out, n, REWARD_STONE, st->stones_in_cargo, REWARDS[REWARD_STONE].score * st->stones_in_cargo);

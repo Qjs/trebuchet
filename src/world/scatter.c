@@ -102,6 +102,8 @@ static b3Vec3 random_point(const Island *is, Rng *rng, int *ix, int *iz) {
 
 bool scatter_generate(const Island *is, const Placement *pl, uint32_t seed, Scatter *out) {
     *out = (Scatter){0};
+    /* Bigger castles push everything out by how much their pad exceeds the base keep's. */
+    float grow = fmaxf(0.0f, pl->castle_radius - PLACEMENT_DEFAULT_PAD);
     uint8_t *mask = reachable_mask(is, pl->treb_pos);
     if (!mask) {
         return false;
@@ -119,7 +121,7 @@ bool scatter_generate(const Island *is, const Placement *pl, uint32_t seed, Scat
         if (!mask[iz * n + ix] || slope_at(is, ix, iz) > 0.25f || p.y <= is->sea_level + 1.0f) {
             continue;
         }
-        if (hdist(p, pl->treb_pos) < 15.0f || hdist(p, pl->castle_base) < 15.0f) {
+        if (hdist(p, pl->treb_pos) < 15.0f || hdist(p, pl->castle_base) < 15.0f + grow) {
             continue;
         }
         bool ok = true;
@@ -140,7 +142,7 @@ bool scatter_generate(const Island *is, const Placement *pl, uint32_t seed, Scat
         if (h < 1.5f || h >= 16.0f || slope_at(is, ix, iz) > 0.6f) {
             continue;
         }
-        if (hdist(p, pl->castle_base) < 14.0f || hdist(p, pl->treb_pos) < 10.0f) {
+        if (hdist(p, pl->castle_base) < 14.0f + grow || hdist(p, pl->treb_pos) < 10.0f) {
             continue;
         }
         bool ok = true;
@@ -166,7 +168,7 @@ bool scatter_generate(const Island *is, const Placement *pl, uint32_t seed, Scat
         if (!mask[iz * n + ix] || slope_at(is, ix, iz) > 0.25f || p.y <= is->sea_level + 1.0f) {
             continue;
         }
-        if (hdist(p, pl->treb_pos) < 15.0f || hdist(p, pl->castle_base) < 15.0f ||
+        if (hdist(p, pl->treb_pos) < 15.0f || hdist(p, pl->castle_base) < 15.0f + grow ||
             segment_hdist(p, pl->treb_pos, pl->castle_base) < RUN_CACHE_ROUTE_CLEARANCE) {
             continue;
         }

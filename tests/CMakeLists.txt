@@ -4,6 +4,7 @@ add_executable(treb_tests
     test_physics.c
     test_trebuchet.c
     test_castle.c
+    test_castle_genome.c
     test_island.c
     test_placement.c
     test_scatter.c

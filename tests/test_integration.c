@@ -15,7 +15,7 @@ void test_integration_trebuchet_and_castle_hold_still_on_island(void) {
         if (!island_generate(&is, &ip)) {
             continue;
         }
-        if (placement_choose(&is, s, &pl)) {
+        if (placement_choose(&is, s, PLACEMENT_DEFAULT_PAD, &pl)) {
             seed = s;
             break;
         }
@@ -30,7 +30,8 @@ void test_integration_trebuchet_and_castle_hold_still_on_island(void) {
     Castle castle;
     Trebuchet t;
     TrebuchetSpec spec = trebuchet_default_spec();
-    castle_build(&castle, &p, seed, pl.castle_base);
+    CastleGenome g = castle_genome_base();
+    castle_build(&castle, &p, &g, pl.castle_base, pl.treb_yaw);
     trebuchet_build(&t, &p, &spec, pl.treb_pos, pl.treb_yaw, is.sea_level - 1.0f);
 
     TrebuchetInput in = {.brace = true};

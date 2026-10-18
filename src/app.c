@@ -48,6 +48,7 @@ static const float COLOR_TRACE[4] = {1.0f, 0.85f, 0.2f, 1.0f};
 static const float COLOR_GHOST[4] = {0.92f, 0.95f, 1.0f, 0.6f};
 static const float COLOR_IMPACT[4] = {1.0f, 0.45f, 0.3f, 0.9f};
 static const float COLOR_CRATE[4] = {0.72f, 0.52f, 0.26f, 1.0f};
+static const float COLOR_BANNER[4] = {0.85f, 0.15f, 0.12f, 1.0f};
 static const float CRATE_HALF = 0.3f;
 
 struct App {
@@ -83,6 +84,7 @@ struct App {
     RewardLine rewards[REWARD_COUNT];
     int reward_count;
     bool workshop;      /* between islands: no simulation, the workshop window is up */
+    CastleMutationLog next_castle; /* workshop preview of the next island's castle growth */
     bool world_live;
     uint32_t last_seed; /* last seed app_new_match tried; R retries last_seed + 1 after a failure */
     float accumulator;
@@ -130,7 +132,8 @@ static bool app_new_match(App *a, uint32_t seed) {
         if (!island_generate(&a->island, &ip)) {
             continue;
         }
-        if (!placement_choose(&a->island, seed, &a->placement)) {
+        float pad = fmaxf(PLACEMENT_DEFAULT_PAD, castle_footprint(&a->run.castle) + 2.0f);
+        if (!placement_choose(&a->island, seed, pad, &a->placement)) {
             island_free(&a->island);
             continue;
         }
@@ -155,7 +158,7 @@ static bool app_new_match(App *a, uint32_t seed) {
             island_free(&a->island);
             continue;
         }
-        castle_build(&a->castle, &a->physics, seed, a->placement.castle_base);
+        castle_build(&a->castle, &a->physics, &a->run.castle, a->placement.castle_base, a->placement.treb_yaw);
         TrebuchetSpec spec = run_spec(&a->debug.spec, &a->run);
         trebuchet_build(&a->treb, &a->physics, &spec, a->placement.treb_pos, a->placement.treb_yaw,
                         a->island.sea_level - 1.0f);
@@ -261,9 +264,10 @@ static void update_world(App *a, float dt) {
     if (in->r_pressed && match_can_restart(&a->match)) {
         if (s == MATCH_WON) {
             run_begin_visit(&a->run);
+            run_preview_next_castle(&a->run, &a->next_castle);
             a->workshop = true;
         } else if (s == MATCH_LOST) {
-            run_start(&a->run); /* defeat ends the run */
+            run_start(&a->run, a->match.seed + 1u); /* defeat ends the run */
             app_new_match(a, a->match.seed + 1u);
         } else {
             rescue_rig(a);
@@ -347,6 +351,7 @@ static void update_world(App *a, float dt) {
             ++a->stats.shots_fired;
         }
         mi.stone_released |= a->treb.just_released;
+        castle_update(&a->castle);
         mi.castle_toppled |= castle_is_toppled(&a->castle);
         a->accumulator -= PHYSICS_DT;
         ++steps;
@@ -412,7 +417,8 @@ static void draw_world(App *a) {
     }
     for (int i = 0; i < a->castle.block_count; ++i) {
         const CastleBlock *b = &a->castle.blocks[i];
-        draw_part(a, &a->cube, b3Body_GetTransform(b->body), b->local, b->half, COLOR_STONE);
+        draw_part(a, &a->cube, b3Body_GetTransform(b->body), b->local, b->half,
+                  b->kind == CASTLE_BANNER ? COLOR_BANNER : COLOR_STONE);
     }
     for (int i = 0; i < a->treb.part_count; ++i) {
         const TrebPart *p = &a->treb.parts[i];
@@ -535,6 +541,7 @@ static HudModel hud_model(const App *a, const float *view_proj) {
         .run = &a->run,
         .workshop = a->workshop,
         .rewards = a->rewards,
+        .next_castle = &a->next_castle,
         .reward_count = a->reward_count,
         .nearest_cache = a->nearest_cache,
         .show_caches = a->run.level[UPG_LENS] > 0,
@@ -587,7 +594,7 @@ static void apply_workshop(App *a, const HudActions *act) {
         run_refund(&a->run, (UpgradeId)act->refund);
     }
     if (act->sail || a->input.enter_pressed) {
-        run_next_island(&a->run);
+        run_next_island(&a->run, NULL);
         a->workshop = false;
         app_new_match(a, a->match.seed + 1u);
     }
@@ -685,9 +692,10 @@ App *app_create(uint32_t seed) {
     a->water = upload_and_free(v, n);
 
     camera_init(&a->camera);
-    run_start(&a->run);
+    run_start(&a->run, seed);
     a->debug = (HudDebug){.show = false, .time_scale = 1.0f, .seed_input = (int)seed,
-                          .regenerate = false, .spec = trebuchet_default_spec()};
+                          .regenerate = false, .spec = trebuchet_default_spec(),
+                          .tier_input = 1, .castle_seed_input = (int)seed};
     if (!app_new_match(a, seed)) {
         /* Stay alive with world_live = false: the error overlay offers R (next seed) and F1 (regenerate). */
         fprintf(stderr, "starting without a world; press R for the next seed\n");
@@ -744,6 +752,24 @@ bool app_frame(App *a) {
     if (a->debug.regenerate) {
         a->debug.regenerate = false;
         app_new_match(a, (uint32_t)a->debug.seed_input);
+    }
+    if (a->debug.jump_tier) {
+        a->debug.jump_tier = false;
+        a->run.castle_seed = (uint32_t)a->debug.castle_seed_input;
+        run_jump_to_tier(&a->run, a->debug.tier_input);
+        a->workshop = false;
+        app_new_match(a, a->match.seed + 1u);
+    }
+    if (a->debug.add_scrap) {
+        a->debug.add_scrap = false;
+        a->run.scrap += 500;
+    }
+    if (a->debug.force_win) {
+        a->debug.force_win = false;
+        if (a->world_live && !a->workshop && a->match.state != MATCH_WON) {
+            a->match.state = MATCH_WON;
+            pay_island(a);
+        }
     }
     if (!a->world_live && a->input.r_pressed) {
         app_new_match(a, a->last_seed + 1u);
