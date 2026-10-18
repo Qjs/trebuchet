@@ -89,6 +89,8 @@ bool run_refund(Run *r, UpgradeId id);
 void run_begin_visit(Run *r);
 /* Advances to the next island; on the first island of a new tier the castle grows (log may be NULL). */
 void run_next_island(Run *r, CastleMutationLog *log);
+/* Debug: moves the run to the first island of tier, regrowing the castle along its normal lineage. */
+void run_jump_to_tier(Run *r, int tier);
 /* The castle the next island will have, without advancing (workshop preview). */
 CastleGenome run_preview_next_castle(const Run *r, CastleMutationLog *log);
 /* The base spec with every upgrade level applied. */

@@ -1056,6 +1056,24 @@ static void debug_window(const HudModel *m, HudDebug *d) {
         if (ImGui::Button("Regenerate island")) {
             d->regenerate = true;
         }
+        ImGui::SeparatorText("Run");
+        if (m->run) {
+            ImGui::Text("Island %d  tier %d  castle D %.2f  seed %u", m->run->island, run_tier(m->run),
+                        static_cast<double>(castle_difficulty(&m->run->castle)), m->run->castle_seed);
+        }
+        ImGui::SliderInt("Tier", &d->tier_input, 1, 8);
+        ImGui::InputInt("Castle seed", &d->castle_seed_input);
+        if (ImGui::Button("Jump to tier")) {
+            d->jump_tier = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("+500 Scrap")) {
+            d->add_scrap = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Win island")) {
+            d->force_win = true;
+        }
         ImGui::SeparatorText("Trebuchet spec (next island)");
         ImGui::SliderFloat("Arm length", &d->spec.arm_length, 4.0f, 14.0f);
         ImGui::SliderFloat("Motor torque", &d->spec.motor_torque, 40000.0f, 400000.0f, "%.0f");

@@ -691,7 +691,8 @@ App *app_create(uint32_t seed) {
     camera_init(&a->camera);
     run_start(&a->run, seed);
     a->debug = (HudDebug){.show = false, .time_scale = 1.0f, .seed_input = (int)seed,
-                          .regenerate = false, .spec = trebuchet_default_spec()};
+                          .regenerate = false, .spec = trebuchet_default_spec(),
+                          .tier_input = 1, .castle_seed_input = (int)seed};
     if (!app_new_match(a, seed)) {
         /* Stay alive with world_live = false: the error overlay offers R (next seed) and F1 (regenerate). */
         fprintf(stderr, "starting without a world; press R for the next seed\n");
@@ -748,6 +749,24 @@ bool app_frame(App *a) {
     if (a->debug.regenerate) {
         a->debug.regenerate = false;
         app_new_match(a, (uint32_t)a->debug.seed_input);
+    }
+    if (a->debug.jump_tier) {
+        a->debug.jump_tier = false;
+        a->run.castle_seed = (uint32_t)a->debug.castle_seed_input;
+        run_jump_to_tier(&a->run, a->debug.tier_input);
+        a->workshop = false;
+        app_new_match(a, a->match.seed + 1u);
+    }
+    if (a->debug.add_scrap) {
+        a->debug.add_scrap = false;
+        a->run.scrap += 500;
+    }
+    if (a->debug.force_win) {
+        a->debug.force_win = false;
+        if (a->world_live && !a->workshop && a->match.state != MATCH_WON) {
+            a->match.state = MATCH_WON;
+            pay_island(a);
+        }
     }
     if (!a->world_live && a->input.r_pressed) {
         app_new_match(a, a->last_seed + 1u);

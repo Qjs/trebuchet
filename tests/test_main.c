@@ -107,6 +107,7 @@ void test_run_spec_identity_and_levels(void);
 void test_run_tiers_every_two_islands(void);
 void test_run_award_scales_with_tier(void);
 void test_run_castle_grows_on_new_tiers_only(void);
+void test_run_jump_to_tier_matches_lineage(void);
 /* test_scatter.c */
 void test_scatter_is_deterministic(void);
 void test_scatter_stones_respect_rules(void);
@@ -216,6 +217,7 @@ int main(void) {
     RUN_TEST(test_run_tiers_every_two_islands);
     RUN_TEST(test_run_award_scales_with_tier);
     RUN_TEST(test_run_castle_grows_on_new_tiers_only);
+    RUN_TEST(test_run_jump_to_tier_matches_lineage);
     RUN_TEST(test_scatter_is_deterministic);
     RUN_TEST(test_scatter_stones_respect_rules);
     RUN_TEST(test_scatter_nearest_stone_and_remove);

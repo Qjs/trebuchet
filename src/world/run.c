@@ -112,6 +112,15 @@ CastleGenome run_preview_next_castle(const Run *r, CastleMutationLog *log) {
     return g;
 }
 
+void run_jump_to_tier(Run *r, int tier) {
+    tier = tier < 1 ? 1 : tier;
+    r->castle = castle_genome_base();
+    for (int t = 2; t <= tier; ++t) {
+        castle_genome_grow(&r->castle, t, r->castle_seed, NULL);
+    }
+    r->island = (tier - 1) * RUN_ISLANDS_PER_TIER + 1;
+}
+
 void run_next_island(Run *r, CastleMutationLog *log) {
     r->castle = run_preview_next_castle(r, log);
     ++r->island;

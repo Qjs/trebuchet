@@ -204,3 +204,17 @@ void test_run_castle_grows_on_new_tiers_only(void) {
     run_start(&r, 7u);
     TEST_ASSERT_EQUAL_MEMORY(&base, &r.castle, sizeof base); /* a new run starts over */
 }
+
+void test_run_jump_to_tier_matches_lineage(void) {
+    Run played;
+    run_start(&played, 9u);
+    for (int i = 0; i < 4; ++i) {
+        run_next_island(&played, NULL); /* islands 2..5: tier 3 */
+    }
+    Run jumped;
+    run_start(&jumped, 9u);
+    run_jump_to_tier(&jumped, 3);
+    TEST_ASSERT_EQUAL_INT(5, jumped.island);
+    TEST_ASSERT_EQUAL_INT(3, run_tier(&jumped));
+    TEST_ASSERT_EQUAL_MEMORY(&played.castle, &jumped.castle, sizeof played.castle);
+}

@@ -74,6 +74,12 @@ typedef struct HudDebug {
     int seed_input;
     bool regenerate;    /* set by the panel; the app clears it after acting */
     TrebuchetSpec spec; /* applied on the next island */
+    /* Run cheats; the request flags are cleared by the app after acting. */
+    int tier_input;
+    int castle_seed_input;
+    bool jump_tier;  /* new island at the first island of tier_input, castle regrown from castle_seed_input */
+    bool add_scrap;
+    bool force_win;
 } HudDebug;
 
 bool hud_init(SDL_Window *window, SDL_GLContext gl, const char *glsl_version);
