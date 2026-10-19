@@ -58,6 +58,7 @@ typedef struct IslandStats {
     float seconds;           /* simulated time from island start to the win */
     int stones_in_cargo;     /* at the win, including any loaded stone */
     int caches_found;
+    bool rammed; /* the keep fell within RUN_RAM_GRACE_SECONDS of the rig touching the castle: no pay */
 } IslandStats;
 
 typedef struct RewardLine {
@@ -105,7 +106,7 @@ CastleGenome run_preview_next_castle(const Run *r, CastleMutationLog *log);
 /* The base spec with every upgrade level applied. */
 TrebuchetSpec run_spec(const TrebuchetSpec *base, const Run *r);
 /* Pays an island win into the run (scaled by the tier multiplier); fills out with the applicable lines
- * and returns how many. */
+ * and returns how many. A rammed island pays nothing. */
 int run_award(Run *r, const IslandStats *st, RewardLine out[REWARD_COUNT]);
 
 #endif

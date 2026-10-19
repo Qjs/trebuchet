@@ -77,7 +77,9 @@ starts after your first click or key press. The numbers are in
 ## Runs and the workshop
 
 Each run is a chain of islands. Clearing an island pays Scrap (to spend) and
-score (to brag about); losing one ends the run. Hidden caches off the direct
+score (to brag about); losing one ends the run. Ramming the keep over with the
+trebuchet still clears the island but pays nothing: a topple within 8 s of
+the rig touching the castle counts as a ram. Hidden caches off the direct
 route pay extra. In the workshop, Scrap buys upgrade levels one at a time,
 each dearer than the last: counterweight, arm, gearing, wheels, ammo slots,
 lens and a reinforced chassis. They change the rig's real physics and are

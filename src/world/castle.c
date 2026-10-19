@@ -299,6 +299,24 @@ bool castle_is_toppled(const Castle *c) {
     return b3Body_GetPosition(keep->body).y < keep->start_pos.y - c->drop_win;
 }
 
+bool castle_touches(const Castle *c, b3BodyId body) {
+    b3ContactData contacts[16];
+    int n = b3Body_GetContactData(body, contacts, 16);
+    for (int k = 0; k < n; ++k) {
+        b3BodyId a = b3Shape_GetBody(contacts[k].shapeIdA);
+        b3BodyId other = B3_ID_EQUALS(a, body) ? b3Shape_GetBody(contacts[k].shapeIdB) : a;
+        if (b3Body_GetType(other) != b3_dynamicBody) {
+            continue; /* ground, plinth */
+        }
+        for (int i = 0; i < c->block_count; ++i) {
+            if (B3_ID_EQUALS(c->blocks[i].body, other)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool castle_stands(const CastleGenome *g) {
     Physics p;
     physics_init(&p);

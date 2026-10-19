@@ -145,6 +145,8 @@ void test_castle_bridge_turret_and_deck(void);
 void test_castle_bridge_falls_without_toppling_keep(void);
 void test_castle_pendulum_chain_links(void);
 void test_castle_late_tiers_are_extravagant(void);
+void test_run_award_rammed_pays_nothing(void);
+void test_castle_touches_a_ramming_rig(void);
 /* @@DECLS@@ */
 
 int main(void) {
@@ -282,6 +284,8 @@ int main(void) {
     RUN_TEST(test_castle_bridge_falls_without_toppling_keep);
     RUN_TEST(test_castle_pendulum_chain_links);
     RUN_TEST(test_castle_late_tiers_are_extravagant);
+    RUN_TEST(test_run_award_rammed_pays_nothing);
+    RUN_TEST(test_castle_touches_a_ramming_rig);
     /* @@RUNS@@ */
     return UNITY_END();
 }
