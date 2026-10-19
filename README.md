@@ -83,10 +83,15 @@ each dearer than the last: counterweight, arm, gearing, wheels, ammo slots,
 lens and a reinforced chassis. They change the rig's real physics and are
 limited by an equipment mass budget (8 units, raised by the chassis track).
 
-Every two islands the castle grows a tier: the run's castle genome mutates
-(wider or taller keep, heavier crown or shaft, plinth steps, wall courses in
-front, buttresses behind) toward a target difficulty, and rewards scale with
-the tier. The workshop previews what the next castle adds.
+Every island the castle grows a tier, and it gets more outlandish each time.
+The run's castle genome sprouts 2 to 5 showy parts per island: arms and arms
+branching off arms, counterweights, swinging pendulums and pendulum chains,
+legs, extra stories, and bridges hinged to loose turrets. The front wall
+gains a course or two each island, up to 12 (about 18 m). Then the keep is
+strengthened (heavier crown or shaft, wider keep, plinth, buttresses) until it
+reaches the tier's target difficulty, and rewards scale with the tier. You
+still win by toppling the keep: turrets, bridges and walls are there to look
+at and get in the way. The workshop previews what the next castle adds.
 
 All prices, rewards, upgrade effects and castle growth are X-macro tables in
 `src/world/run_tuning.h`: edit and rebuild to retune.

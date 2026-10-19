@@ -75,7 +75,7 @@ void test_castle_three_legs_support_triangle(void) {
 
 void test_castle_counterweight_shifts_balance(void) {
     CastleGenome g = castle_genome_base();
-    g.arms[0] = (CastleArm){0, 0.5f * B3_PI, 3.0f, CASTLE_CW_MASS, false}; /* out along +x */
+    g.arms[0] = (CastleArm){.story = 0, .yaw = 0.5f * B3_PI, .length = 3.0f, .cw_mass = 250.0f}; /* out along +x */
     g.arm_count = 1;
     float mass = 0.0f;
     b3Vec3 com;
@@ -156,12 +156,94 @@ void test_castle_grown_bodies_stand(void) {
     legged.legs = 4;
     legged.leg_length = 5.0f;
     legged.leg_splay = 30.0f * (B3_PI / 180.0f);
-    legged.arms[0] = (CastleArm){0, 0.0f, 3.0f, CASTLE_CW_MASS, false};
-    legged.arms[1] = (CastleArm){0, B3_PI, 3.0f, CASTLE_CW_MASS, true};
+    legged.arms[0] = (CastleArm){.story = 0, .yaw = 0.0f, .length = 3.0f, .cw_mass = CASTLE_CW_MASS, .pendulum = false};
+    legged.arms[1] = (CastleArm){.story = 0, .yaw = B3_PI, .length = 3.0f, .cw_mass = CASTLE_CW_MASS, .pendulum = true};
     legged.arm_count = 2;
     TEST_ASSERT_TRUE(castle_stands(&legged));
     legged.brittle_legs = true;
     TEST_ASSERT_TRUE(castle_stands(&legged)); /* its own weight does not snap the welds */
+    /* Odd wall heights end their top courses in half blocks instead of overhanging. */
+    CastleGenome walled = castle_genome_base();
+    walled.wall_courses = CASTLE_MAX_COURSES - 1;
+    walled.wall_segments = CASTLE_MAX_SEGMENTS;
+    TEST_ASSERT_TRUE(castle_stands(&walled));
+    /* A branch off an arm, a three-link pendulum chain and a bridge to a turret. */
+    CastleGenome wild = castle_genome_base();
+    wild.stories[1] = (CastleStory){{1.7f, 2.0f, 1.7f}, 2.0f};
+    wild.story_count = 2;
+    wild.crown_half = (b3Vec3){2.7f, 1.0f, 2.7f};
+    wild.arms[0] = (CastleArm){.story = 1, .yaw = 0.0f, .length = 3.0f, .cw_mass = CASTLE_CW_MASS, .pendulum = true,
+                               .extra_links = CASTLE_MAX_LINKS - 1};
+    wild.arms[1] = (CastleArm){.story = 1, .yaw = B3_PI, .length = 3.0f, .cw_mass = CASTLE_CW_MASS};
+    wild.arms[2] = (CastleArm){.story = 1, .yaw = 0.5f * B3_PI, .length = CASTLE_BRANCH_LENGTH, .branch_of = 1};
+    wild.arms[3] = (CastleArm){.story = 0, .yaw = -0.5f * B3_PI, .length = 3.0f};
+    wild.arm_count = 4;
+    wild.bridges[0] = (CastleBridge){3};
+    wild.bridge_count = 1;
+    TEST_ASSERT_TRUE(castle_stands(&wild));
+}
+
+/* The keep's arm along +x carries a bridge to a two-block turret. */
+static CastleGenome bridged(void) {
+    CastleGenome g = castle_genome_base();
+    g.arms[0] = (CastleArm){.story = 0, .yaw = 0.5f * B3_PI, .length = 3.0f};
+    g.arms[1] = (CastleArm){.story = 0, .yaw = -0.5f * B3_PI, .length = 3.0f};
+    g.arm_count = 2;
+    g.bridges[0] = (CastleBridge){0};
+    g.bridge_count = 1;
+    return g;
+}
+
+void test_castle_bridge_turret_and_deck(void) {
+    CastleGenome g = bridged();
+    b3Vec3 base;
+    int blocks = 0;
+    castle_bridge_turret(&g, 0, &base, &blocks);
+    b3Vec3 tip = castle_arm_tip(&g, &g.arms[0]);
+    TEST_ASSERT_EQUAL_INT(2, blocks); /* 2 m cubes up to just under the 6 m arm */
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, tip.x + CASTLE_BRIDGE_SPAN, base.x);
+    TEST_ASSERT_GREATER_THAN_FLOAT(base.x + CASTLE_TURRET_HALF, castle_footprint(&g));
+    TEST_ASSERT_TRUE(castle_stands(&g));
+}
+
+void test_castle_bridge_falls_without_toppling_keep(void) {
+    CastleGenome g = bridged();
+    Physics p;
+    build_flat(&p, &g);
+    settle(&p, &s_castle, 0.5f);
+    b3BodyId deck = b3_nullBodyId;
+    for (int i = 0; i < s_castle.block_count; ++i) {
+        if (s_castle.blocks[i].kind == CASTLE_WOOD) {
+            deck = s_castle.blocks[i].body;
+        }
+    }
+    TEST_ASSERT_TRUE(B3_IS_NON_NULL(deck));
+    float deck_y = b3Body_GetPosition(deck).y;
+    b3Vec3 base;
+    int blocks = 0;
+    castle_bridge_turret(&g, 0, &base, &blocks);
+    fire_at(&p, (b3Vec3){base.x, base.y, base.z - CASTLE_TURRET_HALF}, b3Vec3_axisZ, 35.0f, 400.0f);
+    settle(&p, &s_castle, 3.0f);
+    TEST_ASSERT_LESS_THAN_FLOAT(deck_y - 1.0f, b3Body_GetPosition(deck).y); /* the deck swings down */
+    TEST_ASSERT_FALSE(castle_is_toppled(&s_castle));                           /* the keep is still up */
+    physics_shutdown(&p);
+}
+
+void test_castle_pendulum_chain_links(void) {
+    CastleGenome g = castle_genome_base();
+    g.arms[0] = (CastleArm){.story = 0, .yaw = 0.0f, .length = 3.0f, .cw_mass = CASTLE_CW_MASS, .pendulum = true,
+                            .extra_links = 1};
+    g.arms[1] = (CastleArm){.story = 0, .yaw = B3_PI, .length = 3.0f, .cw_mass = CASTLE_CW_MASS};
+    g.arm_count = 2;
+    Physics p;
+    build_flat(&p, &g);
+    int links = 0;
+    for (int i = 0; i < s_castle.block_count; ++i) {
+        links += s_castle.blocks[i].kind == CASTLE_WOOD; /* one rod per link */
+    }
+    TEST_ASSERT_EQUAL_INT(2, links);
+    physics_shutdown(&p);
+    TEST_ASSERT_TRUE(castle_stands(&g));
 }
 
 void test_castle_brittle_leg_snaps_and_keep_falls(void) {
@@ -190,8 +272,8 @@ void test_castle_brittle_leg_snaps_and_keep_falls(void) {
 
 void test_castle_pendulum_swings_when_hit(void) {
     CastleGenome g = castle_genome_base();
-    g.arms[0] = (CastleArm){0, 0.5f * B3_PI, 3.0f, CASTLE_CW_MASS, true};
-    g.arms[1] = (CastleArm){0, -0.5f * B3_PI, 3.0f, CASTLE_CW_MASS, false};
+    g.arms[0] = (CastleArm){.story = 0, .yaw = 0.5f * B3_PI, .length = 3.0f, .cw_mass = CASTLE_CW_MASS, .pendulum = true};
+    g.arms[1] = (CastleArm){.story = 0, .yaw = -0.5f * B3_PI, .length = 3.0f, .cw_mass = CASTLE_CW_MASS, .pendulum = false};
     g.arm_count = 2;
     Physics p;
     build_flat(&p, &g);
@@ -223,6 +305,24 @@ static CastleGenome grown(uint32_t seed, int tier) {
     return g;
 }
 
+#define LINEAGE_SEEDS 3
+#define LINEAGE_TIERS 12
+static const uint32_t SEEDS[LINEAGE_SEEDS] = {1u, 7u, 42u};
+static CastleGenome s_lineage[LINEAGE_SEEDS][LINEAGE_TIERS + 1];
+static CastleMutationLog s_logs[LINEAGE_SEEDS][LINEAGE_TIERS + 1];
+
+/* Seed s's castle at tiers 1..LINEAGE_TIERS, grown once and shared by the tests below. */
+static const CastleGenome *lineage(int s, int tier) {
+    if (s_lineage[s][1].story_count == 0) {
+        s_lineage[s][1] = castle_genome_base();
+        for (int t = 2; t <= LINEAGE_TIERS; ++t) {
+            s_lineage[s][t] = s_lineage[s][t - 1];
+            castle_genome_grow(&s_lineage[s][t], t, SEEDS[s], &s_logs[s][t]);
+        }
+    }
+    return &s_lineage[s][tier];
+}
+
 void test_castle_growth_is_deterministic(void) {
     CastleGenome a = grown(11u, 3);
     CastleGenome b = grown(11u, 3);
@@ -232,27 +332,48 @@ void test_castle_growth_is_deterministic(void) {
 }
 
 void test_castle_growth_follows_the_band_and_lineage(void) {
-    static const uint32_t SEEDS[3] = {1u, 7u, 42u};
-    for (int s = 0; s < 3; ++s) {
-        CastleGenome g = castle_genome_base();
-        for (int t = 2; t <= 6; ++t) {
-            CastleGenome prev = g;
-            CastleMutationLog log;
-            castle_genome_grow(&g, t, SEEDS[s], &log);
-            float d = castle_difficulty(&g);
+    for (int s = 0; s < LINEAGE_SEEDS; ++s) {
+        for (int t = 2; t <= LINEAGE_TIERS; ++t) {
+            const CastleGenome *prev = lineage(s, t - 1);
+            const CastleGenome *g = lineage(s, t);
+            const CastleMutationLog *log = &s_logs[s][t];
+            float d = castle_difficulty(g);
             float lo = 1.0f + CASTLE_BAND_LO * (float)(t - 1);
             float hi = lo + CASTLE_BAND_WIDTH;
             TEST_ASSERT_TRUE(d <= hi + 1e-4f);
-            TEST_ASSERT_TRUE(d >= lo - 1e-4f || d >= castle_difficulty(&prev)); /* band, or attempts ran out */
-            TEST_ASSERT_GREATER_THAN_INT(0, log.count);
+            TEST_ASSERT_TRUE(d >= lo - 1e-4f || d >= castle_difficulty(prev)); /* band, or attempts ran out */
+            /* Every island shows something new that sticks out, dangles or stacks up. */
+            bool showy = false;
+            for (int i = 0; i < log->count; ++i) {
+                CastleMutation m = log->applied[i];
+                showy |= (m >= MUT_ARM_PAIR && m <= MUT_BRIDGE) || m == MUT_WALL_COURSE;
+            }
+            TEST_ASSERT_TRUE(showy);
             /* Lineage: parts only accumulate. */
-            TEST_ASSERT_TRUE(g.story_count >= prev.story_count && g.legs >= prev.legs && g.arm_count >= prev.arm_count);
-            TEST_ASSERT_TRUE(g.stories[0].half.x >= prev.stories[0].half.x && g.leg_length >= prev.leg_length);
-            TEST_ASSERT_TRUE(g.plinth_steps >= prev.plinth_steps && g.wall_courses >= prev.wall_courses);
-            TEST_ASSERT_TRUE(g.buttresses >= prev.buttresses && (!prev.brittle_legs || g.brittle_legs));
-            TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, castle_support_margin(&g));
-            TEST_ASSERT_TRUE(castle_stands(&g));
+            TEST_ASSERT_TRUE(g->story_count >= prev->story_count && g->legs >= prev->legs && g->arm_count >= prev->arm_count);
+            TEST_ASSERT_TRUE(g->stories[0].half.x >= prev->stories[0].half.x && g->leg_length >= prev->leg_length);
+            TEST_ASSERT_TRUE(g->plinth_steps >= prev->plinth_steps && g->wall_courses >= prev->wall_courses);
+            TEST_ASSERT_TRUE(g->buttresses >= prev->buttresses && (!prev->brittle_legs || g->brittle_legs));
+            TEST_ASSERT_TRUE(g->bridge_count >= prev->bridge_count);
+            TEST_ASSERT_GREATER_THAN_FLOAT(0.0f, castle_support_margin(g));
+            TEST_ASSERT_TRUE(castle_stands(g));
         }
+    }
+}
+
+void test_castle_late_tiers_are_extravagant(void) {
+    Physics p;
+    CastleGenome base = castle_genome_base();
+    build_flat(&p, &base);
+    int base_blocks = s_castle.block_count;
+    physics_shutdown(&p);
+    for (int s = 0; s < LINEAGE_SEEDS; ++s) {
+        const CastleGenome *g = lineage(s, LINEAGE_TIERS);
+        build_flat(&p, g);
+        TEST_ASSERT_GREATER_THAN_INT(15 * base_blocks, s_castle.block_count);
+        physics_shutdown(&p);
+        TEST_ASSERT_GREATER_OR_EQUAL_INT(8, g->arm_count);
+        TEST_ASSERT_GREATER_OR_EQUAL_INT(9, g->wall_courses); /* about 3x the old 4-course cap */
     }
 }
 
@@ -274,12 +395,10 @@ static bool strong_crown_hit_topples(const CastleGenome *g) {
 }
 
 void test_castle_grown_tiers_can_be_toppled(void) {
-    static const uint32_t SEEDS[3] = {1u, 7u, 42u};
-    static const int TIERS[2] = {4, 6};
-    for (int s = 0; s < 3; ++s) {
+    static const int TIERS[2] = {6, LINEAGE_TIERS};
+    for (int s = 0; s < LINEAGE_SEEDS; ++s) {
         for (int t = 0; t < 2; ++t) {
-            CastleGenome g = grown(SEEDS[s], TIERS[t]);
-            if (!strong_crown_hit_topples(&g)) {
+            if (!strong_crown_hit_topples(lineage(s, TIERS[t]))) {
                 char msg[64];
                 snprintf(msg, sizeof msg, "seed %u tier %d stood", SEEDS[s], TIERS[t]);
                 TEST_FAIL_MESSAGE(msg);

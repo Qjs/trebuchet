@@ -631,7 +631,7 @@ static void draw_world(App *a) {
     for (int i = 0; i < a->castle.block_count; ++i) {
         const CastleBlock *b = &a->castle.blocks[i];
         draw_part(a, &a->cube, b3Body_GetTransform(b->body), b->local, b->half,
-                  b->kind == CASTLE_BANNER ? COLOR_BANNER : COLOR_STONE);
+                  b->kind == CASTLE_BANNER ? COLOR_BANNER : (b->kind == CASTLE_WOOD ? COLOR_WOOD : COLOR_STONE));
     }
     for (int i = 0; i < a->treb.part_count; ++i) {
         const TrebPart *p = &a->treb.parts[i];

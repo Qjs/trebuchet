@@ -109,9 +109,9 @@ void test_run_refund_only_this_visit(void);
 void test_run_award_minimal_win(void);
 void test_run_award_all_bonuses(void);
 void test_run_spec_identity_and_levels(void);
-void test_run_tiers_every_two_islands(void);
+void test_run_tiers_every_island(void);
 void test_run_award_scales_with_tier(void);
-void test_run_castle_grows_on_new_tiers_only(void);
+void test_run_castle_grows_every_island(void);
 void test_run_jump_to_tier_matches_lineage(void);
 void test_run_campaign_ends_at_its_last_island(void);
 void test_settings_defaults(void);
@@ -141,6 +141,10 @@ void test_synth_volume_scales_output(void);
 void test_rig_sound_quiet_at_rest(void);
 void test_rig_sound_rolls_while_driving_not_braced(void);
 void test_rig_sound_creaks_and_groans_through_a_throw(void);
+void test_castle_bridge_turret_and_deck(void);
+void test_castle_bridge_falls_without_toppling_keep(void);
+void test_castle_pendulum_chain_links(void);
+void test_castle_late_tiers_are_extravagant(void);
 /* @@DECLS@@ */
 
 int main(void) {
@@ -244,9 +248,9 @@ int main(void) {
     RUN_TEST(test_run_award_minimal_win);
     RUN_TEST(test_run_award_all_bonuses);
     RUN_TEST(test_run_spec_identity_and_levels);
-    RUN_TEST(test_run_tiers_every_two_islands);
+    RUN_TEST(test_run_tiers_every_island);
     RUN_TEST(test_run_award_scales_with_tier);
-    RUN_TEST(test_run_castle_grows_on_new_tiers_only);
+    RUN_TEST(test_run_castle_grows_every_island);
     RUN_TEST(test_run_jump_to_tier_matches_lineage);
     RUN_TEST(test_run_campaign_ends_at_its_last_island);
     RUN_TEST(test_settings_defaults);
@@ -274,6 +278,10 @@ int main(void) {
     RUN_TEST(test_rig_sound_quiet_at_rest);
     RUN_TEST(test_rig_sound_rolls_while_driving_not_braced);
     RUN_TEST(test_rig_sound_creaks_and_groans_through_a_throw);
+    RUN_TEST(test_castle_bridge_turret_and_deck);
+    RUN_TEST(test_castle_bridge_falls_without_toppling_keep);
+    RUN_TEST(test_castle_pendulum_chain_links);
+    RUN_TEST(test_castle_late_tiers_are_extravagant);
     /* @@RUNS@@ */
     return UNITY_END();
 }
