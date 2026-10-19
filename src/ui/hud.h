@@ -73,6 +73,7 @@ typedef struct HudModel {
     bool workshop;              /* workshop screen: the workshop window replaces the island HUD */
     const RewardLine *rewards;  /* the island just won (victory panel) */
     int reward_count;
+    bool rammed;                /* the island was won by ramming: nothing paid */
     int nearest_cache;          /* cache that E would open, -1 none */
     const CastleMutationLog *next_castle; /* workshop: mutations the next island's castle adds (count 0 = same castle) */
     bool show_caches;           /* Surveyor's Lens: caches near the rig on the minimap */

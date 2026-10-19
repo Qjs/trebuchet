@@ -103,6 +103,17 @@ void test_run_award_minimal_win(void) {
     TEST_ASSERT_EQUAL_INT(REWARDS[REWARD_CLEARED].score, r.score);
 }
 
+void test_run_award_rammed_pays_nothing(void) {
+    Run r;
+    run_start(&r, 1u, RUN_CAMPAIGN);
+    IslandStats st = {.shots_fired = 1, .toppled_by_first = true, .seconds = 30.0f, .stones_in_cargo = 2,
+                      .caches_found = 1, .rammed = true};
+    RewardLine lines[REWARD_COUNT];
+    TEST_ASSERT_EQUAL_INT(0, run_award(&r, &st, lines));
+    TEST_ASSERT_EQUAL_INT(0, r.scrap);
+    TEST_ASSERT_EQUAL_INT(0, r.score);
+}
+
 void test_run_award_all_bonuses(void) {
     Run r;
     run_start(&r, 1u, RUN_CAMPAIGN);

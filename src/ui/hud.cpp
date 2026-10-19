@@ -810,7 +810,8 @@ static void result_overlay(const HudModel *m) {
     const bool won = m->state == MATCH_WON;
     const ImU32 accent = state_color(m->state);
     const float row = b.f + 7.0f * s;
-    const int rows = won ? m->reward_count + 2 : 3; /* header + reward lines + run total, or best + islands + score */
+    /* header + reward lines + run total, or two lines on ramming + run total, or best + islands + score */
+    const int rows = won ? (m->rammed ? 3 : m->reward_count + 2) : 3;
 
     b.dl->AddRectFilled(ImVec2(0.0f, 0.0f), disp, IM_COL32(0, 0, 0, 90));
     const ImVec2 size(fminf(460.0f * s, disp.x - 32.0f), 170.0f * s + static_cast<float>(rows) * row);
@@ -839,7 +840,7 @@ static void result_overlay(const HudModel *m) {
     const float big = b.f * 2.4f;
     put(b, s_font_body, big, ImVec2(cx, y), accent, state_title(m->state), 0.5f);
     y += big + 4.0f * s;
-    const char *reason = won ? "The castle has fallen."
+    const char *reason = won ? (m->rammed ? "You rammed the castle down." : "The castle has fallen.")
                              : (m->lose_reason == LOSE_SUNK ? "Your trebuchet sank." : "Out of stones.");
     put(b, s_font_body, b.f, ImVec2(cx, y), COL_TEXT, reason, 0.5f);
     y += b.f + 12.0f * s;
@@ -851,7 +852,13 @@ static void result_overlay(const HudModel *m) {
     const float col_scrap = hi.x - 120.0f * s;
     const float col_score = hi.x - 28.0f * s;
     char buf[48];
-    if (won) {
+    if (won && m->rammed) {
+        put(b, s_font_body, b.f, ImVec2(cx, y), COL_GOLD, "No Scrap or score for ramming.", 0.5f);
+        y += row;
+        put(b, s_font_body, b.f, ImVec2(cx, y), COL_DIM, "Shoot it down to get paid.", 0.5f);
+        y += row;
+    }
+    if (won && !m->rammed) {
         put(b, s_font_title, b.f * 0.7f, ImVec2(col_scrap, y), COL_DIM, "SCRAP", 1.0f);
         put(b, s_font_title, b.f * 0.7f, ImVec2(col_score, y), COL_DIM, "SCORE", 1.0f);
         y += b.f * 0.7f + 8.0f * s;
@@ -868,14 +875,14 @@ static void result_overlay(const HudModel *m) {
             put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_DIM, buf, 1.0f);
             y += row;
         }
-        if (m->run) {
-            put(b, s_font_title, b.f * 0.85f, ImVec2(left, y + b.f * 0.1f), COL_BRASS, "RUN TOTAL");
-            snprintf(buf, sizeof buf, "%d", m->run->scrap);
-            put(b, s_font_mono, b.f, ImVec2(col_scrap, y), COL_GOLD, buf, 1.0f);
-            snprintf(buf, sizeof buf, "%d", m->run->score);
-            put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_TEXT, buf, 1.0f);
-        }
-    } else if (m->run) {
+    }
+    if (won && m->run) {
+        put(b, s_font_title, b.f * 0.85f, ImVec2(left, y + b.f * 0.1f), COL_BRASS, "RUN TOTAL");
+        snprintf(buf, sizeof buf, "%d", m->run->scrap);
+        put(b, s_font_mono, b.f, ImVec2(col_scrap, y), COL_GOLD, buf, 1.0f);
+        snprintf(buf, sizeof buf, "%d", m->run->score);
+        put(b, s_font_mono, b.f, ImVec2(col_score, y), COL_TEXT, buf, 1.0f);
+    } else if (!won && m->run) {
         if (m->best_flags & (BEST_ENDLESS_ISLAND | BEST_ENDLESS_SCORE)) {
             const char *nb = (m->best_flags & BEST_ENDLESS_SCORE) ? "NEW BEST ENDLESS SCORE!" : "NEW BEST ENDLESS ISLAND!";
             put(b, s_font_title, b.f * 0.85f, ImVec2(cx, y - 6.0f * s), COL_GOLD, nb, 0.5f);

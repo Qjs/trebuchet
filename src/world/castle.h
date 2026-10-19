@@ -43,6 +43,8 @@ void castle_build(Castle *c, Physics *p, const CastleGenome *g, b3Vec3 base_pos,
 void castle_update(Castle *c);
 /* The trunk tilted past 60 degrees or dropped by drop_win (half its bottom story, or half its leg height). */
 bool castle_is_toppled(const Castle *c);
+/* True when body (not part of the castle) is touching any of the castle's movable bodies. */
+bool castle_touches(const Castle *c, b3BodyId body);
 /* Builds g on flat ground in a scratch world and settles it for 2 s: true when the keep stands, no weld
  * snapped and no loose block has moved more than 0.3 m. */
 bool castle_stands(const CastleGenome *g);

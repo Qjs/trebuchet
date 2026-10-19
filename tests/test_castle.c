@@ -1,4 +1,5 @@
 #include "world/castle.h"
+#include "world/trebuchet.h"
 #include "unity.h"
 
 #include <math.h>
@@ -109,4 +110,40 @@ void test_castle_topples_from_level_low_hit(void) {
 
 void test_castle_survives_weak_hit(void) {
     TEST_ASSERT_FALSE(castle_after_hit(6.0f, 0.0f, 12.0f));
+}
+
+static bool rig_touches(const Castle *c, const Trebuchet *t) {
+    bool touch = castle_touches(c, t->chassis) || castle_touches(c, t->arm);
+    for (int i = 0; i < 4; ++i) {
+        touch |= castle_touches(c, t->wheels[i]);
+    }
+    return touch;
+}
+
+void test_castle_touches_a_ramming_rig(void) {
+    Physics p;
+    physics_init(&p);
+    TEST_ASSERT_TRUE(physics_create_flat_ground(&p, 200.0f));
+    static Castle c;
+    CastleGenome g = castle_genome_base();
+    castle_build(&c, &p, &g, (b3Vec3){0.0f, 0.0f, 0.0f}, 0.0f);
+    Trebuchet t;
+    TrebuchetSpec spec = trebuchet_default_spec();
+    trebuchet_build(&t, &p, &spec, (b3Vec3){0.0f, 1.3f, -20.0f}, 0.0f, -20.0f); /* facing the keep along +z */
+    TrebuchetInput in = {0};
+    bool touched = false;
+    for (int i = 0; i < 60; ++i) { /* parked 20 m away: no contact */
+        trebuchet_apply_input(&t, &in, PHYSICS_DT);
+        physics_step(&p, PHYSICS_DT);
+        touched |= rig_touches(&c, &t);
+    }
+    TEST_ASSERT_FALSE(touched);
+    in.throttle = 1.0f;
+    for (int i = 0; i < 600 && !touched; ++i) {
+        trebuchet_apply_input(&t, &in, PHYSICS_DT);
+        physics_step(&p, PHYSICS_DT);
+        touched = rig_touches(&c, &t);
+    }
+    TEST_ASSERT_TRUE(touched);
+    physics_shutdown(&p);
 }

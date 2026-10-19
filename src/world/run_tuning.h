@@ -34,6 +34,7 @@
     X(RUN_CHASSIS_CAPACITY, int, 8)                   \
     X(RUN_PAR_SECONDS, float, 180.0f)                 \
     X(RUN_LONG_SHOT_METERS, float, 150.0f)            \
+    X(RUN_RAM_GRACE_SECONDS, float, 8.0f)             \
     X(RUN_CACHE_COUNT, int, 3)                        \
     X(RUN_CACHE_ROUTE_CLEARANCE, float, 30.0f)        \
     X(RUN_CW_TORQUE_PER_LEVEL, float, 0.10f)          \

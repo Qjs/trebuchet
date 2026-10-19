@@ -167,6 +167,9 @@ static int add_line(Run *r, RewardLine *out, int n, RewardId id, int count, int 
 }
 
 int run_award(Run *r, const IslandStats *st, RewardLine out[REWARD_COUNT]) {
+    if (st->rammed) {
+        return 0; /* pushed over, not shot down */
+    }
     int n = add_line(r, out, 0, REWARD_CLEARED, 1, REWARDS[REWARD_CLEARED].score);
     if (st->toppled_by_first) {
         n = add_line(r, out, n, REWARD_FIRST_SHOT, 1, REWARDS[REWARD_FIRST_SHOT].score);

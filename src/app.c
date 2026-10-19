@@ -92,6 +92,7 @@ struct App {
     ShotLog shot;
     Run run;
     IslandStats stats;  /* this island so far */
+    float since_rig_touch; /* s since the rig last touched the castle (large when it never has) */
     bool island_paid;   /* run_award done for this island's win */
     RewardLine rewards[REWARD_COUNT];
     int reward_count;
@@ -199,6 +200,7 @@ static bool app_new_match(App *a, uint32_t seed) {
         a->nearest_stone = -1;
         a->nearest_cache = -1;
         a->stats = (IslandStats){0};
+        a->since_rig_touch = 1e9f;
         a->island_paid = false;
         a->reward_count = 0;
         a->run_recorded = false;
@@ -463,6 +465,7 @@ static void pay_island(App *a) {
     b3Vec3 to = a->placement.castle_base;
     st->topple_shot_range = st->shots_fired > 0 ? hypotf(to.x - from.x, to.z - from.z) : 0.0f;
     st->stones_in_cargo = a->cargo.count;
+    st->rammed = a->since_rig_touch <= RUN_RAM_GRACE_SECONDS;
     a->reward_count = run_award(&a->run, st, a->rewards);
     a->island_paid = true;
     if (run_campaign_won(&a->run)) {
@@ -479,6 +482,15 @@ static void keep_going(App *a) {
     run_begin_visit(&a->run);
     run_preview_next_castle(&a->run, &a->next_castle);
     a->workshop = true;
+}
+
+static bool rig_touches_castle(const App *a) {
+    const Trebuchet *t = &a->treb;
+    bool touch = castle_touches(&a->castle, t->chassis) || castle_touches(&a->castle, t->arm);
+    for (int i = 0; i < 4 && !touch; ++i) {
+        touch = castle_touches(&a->castle, t->wheels[i]);
+    }
+    return touch;
 }
 
 static void update_world(App *a, float dt) {
@@ -557,6 +569,7 @@ static void update_world(App *a, float dt) {
         }
         mi.stone_released |= a->treb.just_released;
         castle_update(&a->castle);
+        a->since_rig_touch = rig_touches_castle(a) ? 0.0f : a->since_rig_touch + PHYSICS_DT;
         mi.castle_toppled |= castle_is_toppled(&a->castle);
         a->accumulator -= PHYSICS_DT;
         ++steps;
@@ -772,6 +785,7 @@ static HudModel hud_model(const App *a, const float *view_proj) {
         .rewards = a->rewards,
         .next_castle = &a->next_castle,
         .reward_count = a->reward_count,
+        .rammed = a->stats.rammed,
         .nearest_cache = a->nearest_cache,
         .show_caches = a->run.level[UPG_LENS] > 0,
         .cache_reveal_radius = run_lens_reveal(&a->run),
