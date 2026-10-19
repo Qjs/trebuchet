@@ -14,6 +14,7 @@ add_executable(treb_tests
     test_run.c
     test_settings.c
     test_range.c
+    test_audio.c
     test_integration.c
 )
 target_link_libraries(treb_tests PRIVATE treb_core unity::framework)

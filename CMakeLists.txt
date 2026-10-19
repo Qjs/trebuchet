@@ -40,6 +40,8 @@ add_library(treb_core STATIC
     src/world/run.c
     src/world/settings.c
     src/world/range.c
+    src/audio/synth.c
+    src/audio/rig_sound.c
 )
 target_include_directories(treb_core PUBLIC src)
 target_link_libraries(treb_core PUBLIC mapgenq box3d::box3d m)
@@ -93,6 +95,7 @@ if(TREB_BUILD_GAME)
         src/render/minimap.c
         src/platform/input.c
         src/platform/storage.c
+        src/platform/audio.c
         src/ui/hud.cpp
         ${TREB_FONTS_C}/font_roboto.c
         ${TREB_FONTS_C}/font_karla.c

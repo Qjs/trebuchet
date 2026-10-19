@@ -130,6 +130,17 @@ void test_scatter_tree_trunk_blocks_trebuchet(void);
 void test_scatter_caches_respect_rules(void);
 void test_scatter_caches_leave_stones_unchanged(void);
 void test_scatter_nearest_cache_and_remove(void);
+/* test_audio.c */
+void test_synth_silent_when_idle(void);
+void test_synth_is_deterministic(void);
+void test_synth_rolling_louder_with_speed(void);
+void test_synth_creaks_under_load(void);
+void test_synth_groan_decays(void);
+void test_synth_output_stays_in_range(void);
+void test_synth_volume_scales_output(void);
+void test_rig_sound_quiet_at_rest(void);
+void test_rig_sound_rolls_while_driving_not_braced(void);
+void test_rig_sound_creaks_and_groans_through_a_throw(void);
 /* @@DECLS@@ */
 
 int main(void) {
@@ -253,6 +264,16 @@ int main(void) {
     RUN_TEST(test_scatter_caches_respect_rules);
     RUN_TEST(test_scatter_caches_leave_stones_unchanged);
     RUN_TEST(test_scatter_nearest_cache_and_remove);
+    RUN_TEST(test_synth_silent_when_idle);
+    RUN_TEST(test_synth_is_deterministic);
+    RUN_TEST(test_synth_rolling_louder_with_speed);
+    RUN_TEST(test_synth_creaks_under_load);
+    RUN_TEST(test_synth_groan_decays);
+    RUN_TEST(test_synth_output_stays_in_range);
+    RUN_TEST(test_synth_volume_scales_output);
+    RUN_TEST(test_rig_sound_quiet_at_rest);
+    RUN_TEST(test_rig_sound_rolls_while_driving_not_braced);
+    RUN_TEST(test_rig_sound_creaks_and_groans_through_a_throw);
     /* @@RUNS@@ */
     return UNITY_END();
 }
