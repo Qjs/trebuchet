@@ -1204,7 +1204,6 @@ static void options_window(HudActions *act) {
         ImGui::SeparatorText("Audio");
         ImGui::SliderFloat("Master volume", &st->master_volume, 0.0f, 1.0f, "%.2f");
         ImGui::SliderFloat("Effects volume", &st->sfx_volume, 0.0f, 1.0f, "%.2f");
-        ImGui::TextColored(col4(COL_DIM), "Sound is coming; volumes are saved for it.");
         ImGui::PopItemWidth();
         ImGui::PopFont();
         ImGui::Spacing();

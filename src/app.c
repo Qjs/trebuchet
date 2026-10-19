@@ -1,6 +1,8 @@
 #include "app.h"
 
+#include "audio/rig_sound.h"
 #include "physics/physics.h"
+#include "platform/audio.h"
 #include "platform/input.h"
 #include "platform/storage.h"
 #include "render/camera.h"
@@ -64,6 +66,8 @@ struct App {
     SDL_GLContext gl;
     bool renderer_ready;
     bool hud_ready;
+    bool audio_ready;
+    RigSound rig_sound;
     Renderer renderer;
     Mesh cube;
     Mesh cylinder;
@@ -149,6 +153,7 @@ static void app_free_world(App *a) {
     renderer_free_mesh(&a->terrain);
     renderer_free_mesh(&a->scatter_mesh);
     minimap_free(&a->minimap_tex);
+    rig_sound_reset(&a->rig_sound);
     a->world_live = false;
 }
 
@@ -408,6 +413,7 @@ static void rescue_rig(App *a) {
         trebuchet_unload_stone(&a->treb); /* the stone stays in the cargo */
     }
     trebuchet_reset_pose(&a->treb, a->placement.treb_pos, a->placement.treb_yaw);
+    rig_sound_reset(&a->rig_sound); /* the teleport is not a bump */
     match_rescue(&a->match);
     a->charging = false;
     a->power = 0.0f;
@@ -982,6 +988,7 @@ App *app_create(uint32_t seed) {
         return NULL;
     }
     a->hud_ready = true;
+    a->audio_ready = audio_init(); /* without a device the game runs silent */
 
     int n = 0;
     Vertex *v = meshgen_cube(&n);
@@ -1021,6 +1028,9 @@ void app_destroy(App *a) {
     if (!a) {
         return;
     }
+    if (a->audio_ready) {
+        audio_shutdown();
+    }
     if (a->hud_ready) {
         hud_shutdown();
     }
@@ -1040,6 +1050,22 @@ void app_destroy(App *a) {
     }
     SDL_Quit();
     free(a);
+}
+
+/* Wheels and arm sound only while the rig is simulating; menus, pause and the workshop glide to silence. */
+static void update_audio(App *a, float dt) {
+    if (!a->audio_ready) {
+        return;
+    }
+    RigSoundFrame f = {0};
+    bool simulating = a->world_live && a->screen == HUD_SCREEN_PLAY && !a->paused && !a->workshop;
+    if (simulating) {
+        rig_sound_update(&a->rig_sound, &a->treb, dt, &f);
+    } else {
+        rig_sound_reset(&a->rig_sound);
+    }
+    f.params.volume = a->settings.master_volume * a->settings.sfx_volume;
+    audio_update(&f.params, f.bump, f.groan);
 }
 
 bool app_frame(App *a) {
@@ -1096,5 +1122,6 @@ bool app_frame(App *a) {
     } else if (a->world_live && !a->workshop && a->screen == HUD_SCREEN_PLAY && !a->paused) {
         update_world(a, dt * a->debug.time_scale); /* an R restart inside may fail and free the world */
     }
+    update_audio(a, dt * a->debug.time_scale);
     return a->world_live ? render_frame(a, dt) : render_error_frame(a);
 }

@@ -64,6 +64,16 @@ audio volumes) and your bests are saved: natively in the SDL pref dir
 (`~/.local/share/QED Laboratory/Trebuchet/trebuchet.cfg` on Linux), in
 `localStorage` on the web.
 
+## Sound
+
+Sound effects are synthesized live, with no sample files (`src/audio/`).
+The wheels rumble and crunch louder and brighter with speed, thud over
+bumps, and fall silent when braced or airborne. The arm creaks while holding
+a stone (heavier stones strain more), groans through the throw and creaks as
+it winches back. Master and effects volume are in Options. On the web, sound
+starts after your first click or key press. The numbers are in
+`src/audio/sfx_tuning.h`.
+
 ## Runs and the workshop
 
 Each run is a chain of islands. Clearing an island pays Scrap (to spend) and
@@ -88,6 +98,6 @@ and exits (useful for headless checks). Not available in the web build.
 
 ## Layout
 
-- `src/core`, `src/physics`, `src/world`: `treb_core`, headless and unit-tested
+- `src/core`, `src/physics`, `src/world`, `src/audio`: `treb_core`, headless and unit-tested
 - `src/render`, `src/platform`, `src/ui`, `src/app.c`: game executable
 - `docs/superpowers/specs`, `docs/superpowers/plans`: design and plan
