@@ -17,9 +17,11 @@ static const float BLOCK_FRICTION = 0.8f;
 static const float WALL_DENSITY = 2.0f; /* same game units as the keep shaft */
 static const float BUTTRESS_DENSITY = 2.0f;
 static const float BANNER_DENSITY = 0.01f;
+static const float DECK_DENSITY = 1.0f;
+static const float TURRET_DENSITY = 2.0f;
 static const b3Vec3 POLE_HALF = {0.08f, 1.5f, 0.08f};
 static const b3Vec3 FLAG_HALF = {0.9f, 0.5f, 0.05f};
-static const b3Vec3 ROD_HALF = {0.08f, 0.5f * CASTLE_PENDULUM_LINK, 0.08f};
+static const float ROD_HALF_W = 0.08f;
 static const float PENDULUM_CONE = 1.047198f; /* 60 degrees */
 static const float TOPPLE_COS = 0.5f;         /* cos(60 degrees) */
 static const float GRAVITY = 9.81f;
@@ -85,15 +87,15 @@ static void build_keep(Castle *c, Physics *p, const CastleGenome *g, b3Transform
     b3Vec3 flag_at = {FLAG_HALF.x, pole_at.y + POLE_HALF.y - FLAG_HALF.y, 0.0f};
     add_shape(c, trunk, (b3Transform){TRUNK_LOCAL(flag_at), b3Quat_identity}, FLAG_HALF, BANNER_DENSITY, CASTLE_BANNER);
 
-    /* Arms, with rigid or swinging counterweights at the tip. */
+    /* Arms (branches start at their parent's tip), with rigid or swinging counterweights at the tip. */
     for (int i = 0; i < g->arm_count; ++i) {
         const CastleArm *a = &g->arms[i];
-        float root = castle_arm_root(g, a);
-        b3Vec3 dir = {sinf(a->yaw), 0.0f, cosf(a->yaw)};
-        b3Vec3 tip = castle_arm_tip(g, a);
-        b3Vec3 mid = {dir.x * (root + 0.5f * a->length), tip.y, dir.z * (root + 0.5f * a->length)};
+        b3Vec3 start;
+        b3Vec3 tip;
+        castle_arm_ends(g, a, &start, &tip);
+        b3Vec3 mid = b3Lerp(start, tip, 0.5f);
         b3Vec3 beam = {0.5f * a->length, CASTLE_ARM_HALF, CASTLE_ARM_HALF};
-        add_shape(c, trunk, (b3Transform){TRUNK_LOCAL(mid), x_along_yaw(a->yaw)}, beam, CASTLE_PART_DENSITY, CASTLE_STONE);
+        add_shape(c, trunk, (b3Transform){TRUNK_LOCAL(mid), x_along_yaw(a->yaw)}, beam, CASTLE_ARM_DENSITY, CASTLE_STONE);
         if (a->cw_mass <= 0.0f) {
             continue;
         }
@@ -104,26 +106,75 @@ static void build_keep(Castle *c, Physics *p, const CastleGenome *g, b3Transform
             add_shape(c, trunk, (b3Transform){TRUNK_LOCAL(at), b3Quat_identity}, cw_half, cw_density, CASTLE_STONE);
             continue;
         }
-        /* Pendulum: body origin at the arm tip; a rod hangs to the weight below it. */
-        b3Vec3 anchor = {tip.x, footing + tip.y, tip.z};
-        b3BodyDef bd = b3DefaultBodyDef();
-        bd.type = b3_dynamicBody;
-        bd.position = b3TransformPoint(frame, anchor);
-        bd.rotation = q;
-        b3BodyId bob = b3CreateBody(p->world, &bd);
-        b3Transform rod_local = {{0.0f, -ROD_HALF.y, 0.0f}, b3Quat_identity};
-        b3Transform cw_local = {{0.0f, -CASTLE_PENDULUM_LINK - CASTLE_CW_HALF, 0.0f}, b3Quat_identity};
-        add_shape(c, bob, rod_local, ROD_HALF, CASTLE_PART_DENSITY, CASTLE_STONE);
-        add_shape(c, bob, cw_local, cw_half, cw_density, CASTLE_STONE);
-        b3SphericalJointDef jd = b3DefaultSphericalJointDef();
+        /* Pendulum: a chain of links, each body's origin at its pivot with a rod hanging below it; the
+         * last link carries the weight. */
         b3Quat down = b3MakeQuatFromAxisAngle(b3Vec3_axisX, 0.5f * B3_PI); /* frame z -> -y: the cone hangs */
-        jd.base.bodyIdA = trunk;
-        jd.base.bodyIdB = bob;
-        jd.base.localFrameA = (b3Transform){TRUNK_LOCAL(tip), down};
-        jd.base.localFrameB = (b3Transform){{0.0f, 0.0f, 0.0f}, down};
-        jd.enableConeLimit = true;
-        jd.coneAngle = PENDULUM_CONE;
-        b3CreateSphericalJoint(p->world, &jd);
+        b3BodyId above = trunk;
+        b3Vec3 pivot_above = TRUNK_LOCAL(tip);
+        float drop = 0.0f;
+        for (int k = 0; k <= a->extra_links; ++k) {
+            float len = k == 0 ? CASTLE_PENDULUM_LINK : CASTLE_CHAIN_LINK;
+            b3Vec3 anchor = {tip.x, footing + tip.y - drop, tip.z};
+            b3BodyDef bd = b3DefaultBodyDef();
+            bd.type = b3_dynamicBody;
+            bd.position = b3TransformPoint(frame, anchor);
+            bd.rotation = q;
+            b3BodyId link = b3CreateBody(p->world, &bd);
+            b3Vec3 rod_half = {ROD_HALF_W, 0.5f * len, ROD_HALF_W};
+            add_shape(c, link, (b3Transform){{0.0f, -rod_half.y, 0.0f}, b3Quat_identity}, rod_half, CASTLE_ARM_DENSITY,
+                      CASTLE_WOOD);
+            if (k == a->extra_links) {
+                b3Transform cw_local = {{0.0f, -len - CASTLE_CW_HALF, 0.0f}, b3Quat_identity};
+                add_shape(c, link, cw_local, cw_half, cw_density, CASTLE_STONE);
+            }
+            b3SphericalJointDef jd = b3DefaultSphericalJointDef();
+            jd.base.bodyIdA = above;
+            jd.base.bodyIdB = link;
+            jd.base.localFrameA = (b3Transform){pivot_above, down};
+            jd.base.localFrameB = (b3Transform){{0.0f, 0.0f, 0.0f}, down};
+            jd.enableConeLimit = true;
+            jd.coneAngle = PENDULUM_CONE;
+            b3CreateSphericalJoint(p->world, &jd);
+            above = link;
+            pivot_above = (b3Vec3){0.0f, -len, 0.0f};
+            drop += len;
+        }
+    }
+
+    /* Bridges: a loose turret beyond the arm, and a deck hinged at the arm's tip resting on the turret's top. */
+    for (int b = 0; b < g->bridge_count; ++b) {
+        const CastleArm *a = &g->arms[g->bridges[b].arm];
+        b3Vec3 base;
+        int blocks;
+        castle_bridge_turret(g, b, &base, &blocks);
+        b3Vec3 thalf = {CASTLE_TURRET_HALF, CASTLE_TURRET_HALF, CASTLE_TURRET_HALF};
+        b3Quat tq = b3MulQuat(q, b3MakeQuatFromAxisAngle(b3Vec3_axisY, a->yaw));
+        float pitch = 2.0f * CASTLE_TURRET_HALF + 0.01f;
+        for (int k = 0; k < blocks; ++k) {
+            b3Vec3 at = {base.x, footing + base.y + (float)k * pitch + 0.005f, base.z};
+            b3BodyId body = physics_create_box(p, b3TransformPoint(frame, at), tq, thalf, TURRET_DENSITY, BLOCK_FRICTION, true);
+            push_block(c, body, b3Transform_identity, thalf, CASTLE_STONE);
+        }
+        b3Vec3 hinge = castle_arm_tip(g, a);
+        hinge.y += footing; /* footing-relative -> castle frame */
+        b3Vec3 rest = {base.x, footing + base.y + (float)(blocks - 1) * pitch + CASTLE_TURRET_HALF +
+                                   CASTLE_DECK_HALF_T + 0.01f, base.z};
+        float run = hypotf(rest.x - hinge.x, rest.z - hinge.z);
+        float tilt = atan2f(rest.y - hinge.y, run);
+        float half_len = 0.5f * (sqrtf(run * run + (rest.y - hinge.y) * (rest.y - hinge.y)) + 0.6f * CASTLE_TURRET_HALF);
+        b3Quat along = x_along_yaw(a->yaw); /* +x along the arm, +z the horizontal hinge axis */
+        b3Quat dq = b3MulQuat(along, b3MakeQuatFromAxisAngle(b3Vec3_axisZ, tilt));
+        b3Vec3 center = b3MulAdd(hinge, half_len, b3RotateVector(dq, b3Vec3_axisX));
+        b3Vec3 dhalf = {half_len, CASTLE_DECK_HALF_T, CASTLE_DECK_HALF_W};
+        b3BodyId deck =
+            physics_create_box(p, b3TransformPoint(frame, center), b3MulQuat(q, dq), dhalf, DECK_DENSITY, BLOCK_FRICTION, true);
+        push_block(c, deck, b3Transform_identity, dhalf, CASTLE_WOOD);
+        b3RevoluteJointDef rd = b3DefaultRevoluteJointDef();
+        rd.base.bodyIdA = trunk;
+        rd.base.bodyIdB = deck;
+        rd.base.localFrameA = (b3Transform){TRUNK_LOCAL(castle_arm_tip(g, a)), along};
+        rd.base.localFrameB = (b3Transform){{-half_len, 0.0f, 0.0f}, b3MakeQuatFromAxisAngle(b3Vec3_axisZ, -tilt)};
+        b3CreateRevoluteJoint(p->world, &rd);
     }
 
     /* Legs: boxes from the trunk's underside out and down to the footing. */
@@ -196,20 +247,27 @@ void castle_build(Castle *c, Physics *p, const CastleGenome *g, b3Vec3 base_pos,
         push_block(c, body, b3Transform_identity, bhalf, CASTLE_STONE);
     }
 
-    /* Wall arc in front (-z), running bond: odd courses have one block fewer, centered over the joints. */
+    /* Wall arc in front (-z), running bond: odd courses have one block fewer, centered over the joints; the
+     * full courses above them end in half blocks so nothing overhangs. */
     b3Vec3 whalf = {CASTLE_WALL_HALF_X, CASTLE_WALL_HALF_Y, CASTLE_WALL_HALF_Z};
     float radius = castle_wall_radius(g);
     float step = (2.0f * CASTLE_WALL_HALF_X + 0.05f) / radius;
     for (int row = 0; row < g->wall_courses; ++row) {
-        float y = CASTLE_WALL_HALF_Y + (float)row * (2.0f * CASTLE_WALL_HALF_Y + 0.02f) + 0.01f;
+        float y = CASTLE_WALL_HALF_Y + (float)row * (2.0f * CASTLE_WALL_HALF_Y + 0.005f) + 0.005f;
         int count = g->wall_segments - (row & 1);
         for (int i = 0; i < count; ++i) {
             float a = ((float)i - 0.5f * (float)(count - 1)) * step;
+            b3Vec3 half = whalf;
+            bool end = i == 0 || i == count - 1;
+            if (row > 0 && !(row & 1) && end) {
+                half.x = 0.5f * CASTLE_WALL_HALF_X; /* the inner half, over the course below */
+                a += (i == 0 ? 0.5f : -0.5f) * CASTLE_WALL_HALF_X / radius;
+            }
             b3Vec3 local = {radius * sinf(a), y, -radius * cosf(a)};
             b3Quat rot = b3MulQuat(q, b3MakeQuatFromAxisAngle(b3Vec3_axisY, -a));
             b3BodyId body =
-                physics_create_box(p, b3TransformPoint(frame, local), rot, whalf, WALL_DENSITY, BLOCK_FRICTION, true);
-            push_block(c, body, b3Transform_identity, whalf, CASTLE_STONE);
+                physics_create_box(p, b3TransformPoint(frame, local), rot, half, WALL_DENSITY, BLOCK_FRICTION, true);
+            push_block(c, body, b3Transform_identity, half, CASTLE_STONE);
         }
     }
 }

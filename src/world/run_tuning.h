@@ -51,51 +51,65 @@
     X(RUN_CHASSIS_CAPACITY_PER_LEVEL, int, 3)         \
     X(RUN_CHASSIS_MASS_PER_LEVEL, float, 150.0f)
 
-/* Castle growth, per tier: CASTLE_ANATOMY_PER_TIER visible body-plan changes (ANATOMY), then STRENGTH
- * draws until the tier's difficulty band is reached (CASTLE_MUTATIONS_PER_TIER in all).
+/* Castle growth, per tier (one tier per island):
+ *   1. spectacle: CASTLE_SPECTACLE_BASE visible changes, one more every CASTLE_SPECTACLE_EVERY tiers up to
+ *      CASTLE_SPECTACLE_MAX. The first is always FLAIR (something that sticks out or dangles); the rest are
+ *      FLAIR with chance CASTLE_FLAIR_SHARE, else ANATOMY;
+ *   2. the front wall gains CASTLE_WALL_COURSES_MIN..MAX courses;
+ *   3. STRENGTH draws until the tier's difficulty band is reached.
+ * At most CASTLE_MUTATIONS_PER_TIER in all. Weight 0 keeps a mutation out of the random draws.
  * X(id, label, weight, kind) */
 #define TREB_CASTLE_MUTATIONS(X)                           \
     X(MUT_EXTRA_STORY, "Extra story", 3, ANATOMY)          \
     X(MUT_LEGS, "Legs", 3, ANATOMY)                        \
     X(MUT_LONG_LEGS, "Longer legs", 2, ANATOMY)            \
     X(MUT_WIDE_STANCE, "Wider stance", 1, ANATOMY)         \
-    X(MUT_ARM_PAIR, "Arm pair", 3, ANATOMY)                \
-    X(MUT_LOPSIDED_ARM, "Lopsided arm", 2, ANATOMY)        \
-    X(MUT_LONGER_ARM, "Longer arm", 2, ANATOMY)            \
-    X(MUT_COUNTERWEIGHT, "Counterweight", 3, ANATOMY)      \
-    X(MUT_PENDULUM, "Pendulum", 2, ANATOMY)                \
     X(MUT_BRITTLE_LEGS, "Brittle legs", 1, ANATOMY)        \
+    X(MUT_ARM_PAIR, "Arm pair", 3, FLAIR)                  \
+    X(MUT_LOPSIDED_ARM, "Lopsided arm", 2, FLAIR)          \
+    X(MUT_LONGER_ARM, "Longer arm", 2, FLAIR)              \
+    X(MUT_BRANCH_ARM, "Branching arm", 3, FLAIR)           \
+    X(MUT_COUNTERWEIGHT, "Counterweight", 3, FLAIR)        \
+    X(MUT_PENDULUM, "Pendulum", 3, FLAIR)                  \
+    X(MUT_PENDULUM_LINK, "Pendulum chain", 2, FLAIR)       \
+    X(MUT_BRIDGE, "Bridge and turret", 2, FLAIR)           \
     X(MUT_WIDEN, "Wider keep", 3, STRENGTH)                \
     X(MUT_HEAVY_CROWN, "Heavier crown", 2, STRENGTH)       \
     X(MUT_HEAVY_SHAFT, "Heavier shaft", 2, STRENGTH)       \
     X(MUT_PLINTH, "Plinth step", 1, STRENGTH)              \
-    X(MUT_WALL_COURSE, "Wall course", 2, STRENGTH)         \
+    X(MUT_WALL_COURSE, "Wall course", 0, STRENGTH)         \
     X(MUT_WALL_SEGMENT, "Wider wall", 1, STRENGTH)         \
     X(MUT_BUTTRESS, "Buttress", 1, STRENGTH)
 
 /* X(name, type, value): tiers, the difficulty curve, mutation steps and caps.
  * Tier t's band: D in [1 + BAND_LO (t - 1), that + BAND_WIDTH]; keep BAND_WIDTH < BAND_LO so bands never overlap. */
 #define TREB_CASTLE_TUNING(X)                     \
-    X(RUN_ISLANDS_PER_TIER, int, 2)               \
+    X(RUN_ISLANDS_PER_TIER, int, 1)               \
     X(RUN_CAMPAIGN_ISLANDS, int, 12)              \
-    X(RUN_TIER_REWARD_STEP, float, 0.5f)          \
-    X(CASTLE_BAND_LO, float, 0.5f)                \
-    X(CASTLE_BAND_WIDTH, float, 0.4f)             \
-    X(CASTLE_W_WALL, float, 0.06f)                \
+    X(RUN_TIER_REWARD_STEP, float, 0.25f)         \
+    X(CASTLE_BAND_LO, float, 0.25f)               \
+    X(CASTLE_BAND_WIDTH, float, 0.2f)             \
+    X(CASTLE_W_WALL, float, 0.012f)               \
     X(CASTLE_W_BUTTRESS, float, 0.35f)            \
     X(CASTLE_W_PLINTH, float, 0.25f)              \
     X(CASTLE_W_PENDULUM, float, 0.2f)             \
+    X(CASTLE_W_BRIDGE, float, 0.1f)               \
     X(CASTLE_W_BRITTLE, float, -0.4f)             \
-    X(CASTLE_GROW_ATTEMPTS, int, 64)              \
-    X(CASTLE_ANATOMY_PER_TIER, int, 1)            \
-    X(CASTLE_MUTATIONS_PER_TIER, int, 5)          \
+    X(CASTLE_GROW_ATTEMPTS, int, 96)              \
+    X(CASTLE_SPECTACLE_BASE, int, 2)              \
+    X(CASTLE_SPECTACLE_EVERY, int, 3)             \
+    X(CASTLE_SPECTACLE_MAX, int, 5)               \
+    X(CASTLE_FLAIR_SHARE, float, 0.7f)            \
+    X(CASTLE_WALL_COURSES_MIN, int, 1)            \
+    X(CASTLE_WALL_COURSES_MAX, int, 2)            \
+    X(CASTLE_MUTATIONS_PER_TIER, int, 12)         \
     X(CASTLE_STORY_TAPER, float, 0.85f)           \
     X(CASTLE_STORY_HALF_HEIGHT, float, 2.0f)      \
     X(CASTLE_WIDEN_SCALE, float, 1.1f)            \
-    X(CASTLE_MAX_KEEP_HALF, float, 3.5f)          \
+    X(CASTLE_MAX_KEEP_HALF, float, 4.5f)          \
     X(CASTLE_DENSITY_SCALE, float, 1.25f)         \
-    X(CASTLE_MAX_CROWN_DENSITY, float, 10.0f)     \
-    X(CASTLE_MAX_SHAFT_DENSITY, float, 6.0f)      \
+    X(CASTLE_MAX_CROWN_DENSITY, float, 16.0f)     \
+    X(CASTLE_MAX_SHAFT_DENSITY, float, 10.0f)     \
     X(CASTLE_LEG_LENGTH, float, 4.0f)             \
     X(CASTLE_LEG_STEP, float, 1.0f)               \
     X(CASTLE_MAX_LEG_LENGTH, float, 7.0f)         \
@@ -104,11 +118,13 @@
     X(CASTLE_MAX_SPLAY_DEG, float, 35.0f)         \
     X(CASTLE_ARM_LENGTH, float, 3.0f)             \
     X(CASTLE_ARM_STEP, float, 1.5f)               \
-    X(CASTLE_MAX_ARM_LENGTH, float, 7.0f)         \
-    X(CASTLE_CW_MASS, float, 250.0f)              \
+    X(CASTLE_MAX_ARM_LENGTH, float, 10.0f)        \
+    X(CASTLE_CW_MASS, float, 50.0f)               \
     X(CASTLE_BRITTLE_FACTOR, float, 10.0f)        \
+    X(CASTLE_BRIDGE_SPAN, float, 6.0f)            \
+    X(CASTLE_BRIDGE_MAX_HEIGHT, float, 14.0f)     \
     X(CASTLE_MAX_PLINTH, int, 2)                  \
-    X(CASTLE_MAX_COURSES, int, 4)                 \
+    X(CASTLE_MAX_COURSES, int, 12)                \
     X(CASTLE_MAX_SEGMENTS, int, 9)                \
     X(CASTLE_FIRST_SEGMENTS, int, 5)              \
     X(CASTLE_MAX_BUTTRESSES, int, 3)

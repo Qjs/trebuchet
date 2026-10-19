@@ -13,7 +13,7 @@ const char *const CASTLE_MUTATION_LABELS[MUT_COUNT] = {TREB_CASTLE_MUTATIONS(TRE
 static const int MUTATION_WEIGHTS[MUT_COUNT] = {TREB_CASTLE_MUTATIONS(TREB_MUT_WEIGHT)};
 #undef TREB_MUT_WEIGHT
 
-enum { ANATOMY, STRENGTH };
+enum { FLAIR, ANATOMY, STRENGTH };
 #define TREB_MUT_KIND(id, label, weight, kind) kind,
 static const int MUTATION_KINDS[MUT_COUNT] = {TREB_CASTLE_MUTATIONS(TREB_MUT_KIND)};
 #undef TREB_MUT_KIND
@@ -81,9 +81,36 @@ float castle_arm_root(const CastleGenome *g, const CastleArm *arm) {
     return fminf(rx, rz);
 }
 
+void castle_arm_ends(const CastleGenome *g, const CastleArm *arm, b3Vec3 *start, b3Vec3 *tip) {
+    b3Vec3 dir = {sinf(arm->yaw), 0.0f, cosf(arm->yaw)};
+    if (arm->branch_of > 0) {
+        *start = castle_arm_tip(g, &g->arms[arm->branch_of - 1]);
+    } else {
+        *start = b3MulSV(castle_arm_root(g, arm), dir);
+        start->y = castle_story_y(g, arm->story);
+    }
+    *tip = b3MulAdd(*start, arm->length, dir);
+}
+
 b3Vec3 castle_arm_tip(const CastleGenome *g, const CastleArm *arm) {
-    float r = castle_arm_root(g, arm) + arm->length;
-    return (b3Vec3){r * sinf(arm->yaw), castle_story_y(g, arm->story), r * cosf(arm->yaw)};
+    b3Vec3 start;
+    b3Vec3 tip;
+    castle_arm_ends(g, arm, &start, &tip);
+    return tip;
+}
+
+static float footing_height(const CastleGenome *g) {
+    return (float)g->plinth_steps * CASTLE_PLINTH_STEP_HEIGHT;
+}
+
+void castle_bridge_turret(const CastleGenome *g, int b, b3Vec3 *base, int *blocks) {
+    const CastleArm *a = &g->arms[g->bridges[b].arm];
+    b3Vec3 tip = castle_arm_tip(g, a);
+    float r = fmaxf(hypotf(tip.x, tip.z) + CASTLE_BRIDGE_SPAN, castle_plinth_reach(g) + CASTLE_TURRET_HALF + 0.5f);
+    float footing = footing_height(g);
+    int n = (int)floorf((footing + tip.y) / (2.0f * CASTLE_TURRET_HALF + 0.01f));
+    *blocks = n < 1 ? 1 : n;
+    *base = (b3Vec3){r * sinf(a->yaw), CASTLE_TURRET_HALF - footing, r * cosf(a->yaw)};
 }
 
 static void add_mass(float m, b3Vec3 at, float *mass, b3Vec3 *moment) {
@@ -110,10 +137,10 @@ void castle_keep_mass(const CastleGenome *g, float *mass, b3Vec3 *com) {
     float arm_area = 4.0f * CASTLE_ARM_HALF * CASTLE_ARM_HALF;
     for (int i = 0; i < g->arm_count; ++i) {
         const CastleArm *a = &g->arms[i];
-        b3Vec3 tip = castle_arm_tip(g, a);
-        float r = castle_arm_root(g, a) + 0.5f * a->length;
-        b3Vec3 mid = {r * sinf(a->yaw), tip.y, r * cosf(a->yaw)};
-        add_mass(CASTLE_PART_DENSITY * arm_area * a->length, mid, &m, &mom);
+        b3Vec3 start;
+        b3Vec3 tip;
+        castle_arm_ends(g, a, &start, &tip);
+        add_mass(CASTLE_ARM_DENSITY * arm_area * a->length, b3Lerp(start, tip, 0.5f), &m, &mom);
         if (a->cw_mass > 0.0f) {
             b3Vec3 at = a->pendulum ? tip : (b3Vec3){tip.x, tip.y - CASTLE_ARM_HALF - CASTLE_CW_HALF, tip.z};
             add_mass(a->cw_mass, at, &m, &mom);
@@ -195,14 +222,20 @@ float castle_difficulty(const CastleGenome *g) {
     return castle_tipping_energy(g) / castle_tipping_energy(&base) +
            CASTLE_W_WALL * (float)(g->wall_courses * g->wall_segments) +
            CASTLE_W_BUTTRESS * (float)g->buttresses + CASTLE_W_PLINTH * (float)g->plinth_steps +
-           CASTLE_W_PENDULUM * (float)pendulum_count(g) + (g->brittle_legs ? CASTLE_W_BRITTLE : 0.0f);
+           CASTLE_W_PENDULUM * (float)pendulum_count(g) + CASTLE_W_BRIDGE * (float)g->bridge_count +
+           (g->brittle_legs ? CASTLE_W_BRITTLE : 0.0f);
 }
 
 static float bottom_half_max(const CastleGenome *g) {
     return fmaxf(g->stories[0].half.x, g->stories[0].half.z);
 }
 
-/* Horizontal reach of the keep itself: stories, crown, leg tips, arm tips and swinging weights. */
+/* Height a pendulum's chain and weight hang below its arm tip, m. */
+static float pendulum_drop(const CastleArm *a) {
+    return CASTLE_PENDULUM_LINK + (float)a->extra_links * CASTLE_CHAIN_LINK + 2.0f * CASTLE_CW_HALF;
+}
+
+/* Horizontal reach of the keep itself: stories, crown, leg tips, arm tips, swinging weights and turrets. */
 static float keep_reach(const CastleGenome *g) {
     float r = fmaxf(g->crown_half.x, g->crown_half.z);
     for (int k = 0; k < g->story_count; ++k) {
@@ -216,8 +249,15 @@ static float keep_reach(const CastleGenome *g) {
     }
     for (int i = 0; i < g->arm_count; ++i) {
         const CastleArm *a = &g->arms[i];
-        float swing = a->pendulum ? CASTLE_PENDULUM_LINK + 2.0f * CASTLE_CW_HALF : 0.0f;
-        r = fmaxf(r, castle_arm_root(g, a) + a->length + CASTLE_CW_HALF + swing);
+        b3Vec3 tip = castle_arm_tip(g, a);
+        float swing = a->pendulum ? pendulum_drop(a) : 0.0f;
+        r = fmaxf(r, hypotf(tip.x, tip.z) + CASTLE_CW_HALF + swing);
+    }
+    for (int b = 0; b < g->bridge_count; ++b) {
+        b3Vec3 base;
+        int blocks;
+        castle_bridge_turret(g, b, &base, &blocks);
+        r = fmaxf(r, hypotf(base.x, base.z) + 1.5f * CASTLE_TURRET_HALF);
     }
     return r;
 }
@@ -273,11 +313,65 @@ static int pick(Rng *rng, int n) {
     return (int)(rng_next_u32(rng) % (uint32_t)n);
 }
 
-static float pick_yaw(Rng *rng) {
-    return (float)pick(rng, 8) * 0.25f * B3_PI;
+/* No trunk arm on this story points this way yet. */
+static bool yaw_free(const CastleGenome *g, int story, float yaw) {
+    for (int i = 0; i < g->arm_count; ++i) {
+        const CastleArm *a = &g->arms[i];
+        if (a->branch_of == 0 && a->story == story && fabsf(remainderf(a->yaw - yaw, 2.0f * B3_PI)) < 0.1f) {
+            return false;
+        }
+    }
+    return true;
 }
 
-/* Index of a random arm matching want (0 any, 1 without a weight, 2 with a rigid weight), or -1. */
+/* A random direction with no arm on this story (and, for a pair, none opposite); false when there is none. */
+static bool pick_free_yaw(const CastleGenome *g, Rng *rng, int story, bool pair, float *yaw) {
+    int start = pick(rng, 8);
+    for (int k = 0; k < 8; ++k) {
+        float y = (float)((start + k) % 8) * 0.25f * B3_PI;
+        if (yaw_free(g, story, y) && (!pair || yaw_free(g, story, y + B3_PI))) {
+            *yaw = y;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool arm_bridged(const CastleGenome *g, int i) {
+    for (int b = 0; b < g->bridge_count; ++b) {
+        if (g->bridges[b].arm == i) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool pendulum_clears_ground(const CastleGenome *g, const CastleArm *a) {
+    return castle_arm_tip(g, a).y - pendulum_drop(a) > 0.5f;
+}
+
+enum { ARM_ANY, ARM_BARE, ARM_RIGID_WEIGHT, ARM_PENDULUM, ARM_BRIDGEABLE };
+
+/* The trunk arm opposite arm i (same story, yaw + pi) in the same state, or -1. Growth applied to an arm is
+ * applied to its mirror too, so paired arms stay balanced. */
+static int mirror_arm(const CastleGenome *g, int i) {
+    const CastleArm *a = &g->arms[i];
+    if (a->branch_of != 0) {
+        return -1;
+    }
+    for (int k = 0; k < g->arm_count; ++k) {
+        const CastleArm *b = &g->arms[k];
+        if (k != i && b->branch_of == 0 && b->story == a->story && fabsf(b->length - a->length) < 1e-4f &&
+            b->cw_mass == a->cw_mass && b->pendulum == a->pendulum && b->extra_links == a->extra_links &&
+            arm_bridged(g, k) == arm_bridged(g, i) && fabsf(remainderf(b->yaw - a->yaw - B3_PI, 2.0f * B3_PI)) < 0.1f) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+/* Index of a random arm matching want, or -1:
+ * bare = no weight and no bridge; bridgeable = bare, on the trunk, low enough and not on another bridge's line. */
 static int pick_arm(const CastleGenome *g, Rng *rng, int want) {
     if (g->arm_count == 0) {
         return -1;
@@ -286,7 +380,17 @@ static int pick_arm(const CastleGenome *g, Rng *rng, int want) {
     for (int k = 0; k < g->arm_count; ++k) {
         int i = (start + k) % g->arm_count;
         const CastleArm *a = &g->arms[i];
-        bool ok = want == 0 || (want == 1 && a->cw_mass <= 0.0f) || (want == 2 && a->cw_mass > 0.0f && !a->pendulum);
+        bool bare = a->cw_mass <= 0.0f && !arm_bridged(g, i);
+        bool ok = want == ARM_ANY || (want == ARM_BARE && bare) ||
+                  (want == ARM_RIGID_WEIGHT && a->cw_mass > 0.0f && !a->pendulum) ||
+                  (want == ARM_PENDULUM && a->pendulum && a->extra_links < CASTLE_MAX_LINKS - 1);
+        if (want == ARM_BRIDGEABLE) {
+            ok = bare && a->branch_of == 0 &&
+                 footing_height(g) + castle_arm_tip(g, a).y <= CASTLE_BRIDGE_MAX_HEIGHT;
+            for (int b = 0; b < g->bridge_count && ok; ++b) {
+                ok = fabsf(remainderf(g->arms[g->bridges[b].arm].yaw - a->yaw, 2.0f * B3_PI)) > 0.1f;
+            }
+        }
         if (ok) {
             return i;
         }
@@ -360,39 +464,95 @@ static bool mutate(CastleGenome *g, CastleMutation m, Rng *rng) {
             return false;
         }
         int story = pick(rng, g->story_count);
-        float yaw = pick_yaw(rng);
-        g->arms[g->arm_count++] = (CastleArm){story, yaw, CASTLE_ARM_LENGTH, 0.0f, false};
-        g->arms[g->arm_count++] = (CastleArm){story, yaw + B3_PI, CASTLE_ARM_LENGTH, 0.0f, false};
+        float yaw = 0.0f;
+        if (!pick_free_yaw(g, rng, story, true, &yaw)) {
+            return false;
+        }
+        g->arms[g->arm_count++] = (CastleArm){.story = story, .yaw = yaw, .length = CASTLE_ARM_LENGTH, .cw_mass = 0.0f, .pendulum = false};
+        g->arms[g->arm_count++] = (CastleArm){.story = story, .yaw = yaw + B3_PI, .length = CASTLE_ARM_LENGTH, .cw_mass = 0.0f, .pendulum = false};
         return true;
     }
-    case MUT_LOPSIDED_ARM:
+    case MUT_LOPSIDED_ARM: {
         if (g->arm_count >= CASTLE_MAX_ARMS) {
             return false;
         }
-        g->arms[g->arm_count++] = (CastleArm){pick(rng, g->story_count), pick_yaw(rng), CASTLE_ARM_LENGTH, 0.0f, false};
+        int story = pick(rng, g->story_count);
+        float yaw = 0.0f;
+        if (!pick_free_yaw(g, rng, story, false, &yaw)) {
+            return false;
+        }
+        g->arms[g->arm_count++] = (CastleArm){.story = story, .yaw = yaw, .length = CASTLE_ARM_LENGTH};
         return true;
+    }
     case MUT_LONGER_ARM: {
-        int i = pick_arm(g, rng, 0);
+        int i = pick_arm(g, rng, ARM_ANY);
         if (i < 0 || g->arms[i].length + CASTLE_ARM_STEP > CASTLE_MAX_ARM_LENGTH) {
             return false;
         }
+        int j = mirror_arm(g, i);
         g->arms[i].length += CASTLE_ARM_STEP;
+        if (j >= 0) {
+            g->arms[j].length += CASTLE_ARM_STEP;
+        }
         return true;
     }
     case MUT_COUNTERWEIGHT: {
-        int i = pick_arm(g, rng, 1);
+        int i = pick_arm(g, rng, ARM_BARE);
         if (i < 0) {
             return false;
         }
+        int j = mirror_arm(g, i);
         g->arms[i].cw_mass = CASTLE_CW_MASS;
+        if (j >= 0) {
+            g->arms[j].cw_mass = CASTLE_CW_MASS;
+        }
         return true;
     }
     case MUT_PENDULUM: {
-        int i = pick_arm(g, rng, 2);
+        int i = pick_arm(g, rng, ARM_RIGID_WEIGHT);
         if (i < 0) {
             return false;
         }
+        int j = mirror_arm(g, i);
         g->arms[i].pendulum = true;
+        if (j >= 0) {
+            g->arms[j].pendulum = true;
+        }
+        return pendulum_clears_ground(g, &g->arms[i]);
+    }
+    case MUT_PENDULUM_LINK: {
+        int i = pick_arm(g, rng, ARM_PENDULUM);
+        if (i < 0) {
+            return false;
+        }
+        int j = mirror_arm(g, i);
+        ++g->arms[i].extra_links;
+        if (j >= 0) {
+            ++g->arms[j].extra_links;
+        }
+        return pendulum_clears_ground(g, &g->arms[i]);
+    }
+    case MUT_BRANCH_ARM: {
+        int i = pick_arm(g, rng, ARM_ANY);
+        if (i < 0 || g->arm_count >= CASTLE_MAX_ARMS || arm_bridged(g, i)) {
+            return false;
+        }
+        float yaw = g->arms[i].yaw + (pick(rng, 2) ? 0.5f : -0.5f) * B3_PI;
+        for (int k = 0; k < g->arm_count; ++k) {
+            if (g->arms[k].branch_of == i + 1 && fabsf(remainderf(g->arms[k].yaw - yaw, 2.0f * B3_PI)) < 0.1f) {
+                return false; /* that side already branches */
+            }
+        }
+        g->arms[g->arm_count++] = (CastleArm){.story = g->arms[i].story, .yaw = yaw, .length = CASTLE_BRANCH_LENGTH,
+                                              .branch_of = i + 1};
+        return true;
+    }
+    case MUT_BRIDGE: {
+        int i = pick_arm(g, rng, ARM_BRIDGEABLE);
+        if (i < 0 || g->bridge_count >= CASTLE_MAX_BRIDGES) {
+            return false;
+        }
+        g->bridges[g->bridge_count++] = (CastleBridge){i};
         return true;
     }
     case MUT_BRITTLE_LEGS:
@@ -449,6 +609,24 @@ static CastleMutation pick_mutation(Rng *rng, int kind) {
     return MUT_WIDEN;
 }
 
+/* Applies m to a copy of g and keeps it when the result can stand, keeps its difficulty in [floor, hi] and
+ * passes castle_stands. */
+static bool try_mutation(CastleGenome *g, CastleMutation m, Rng *rng, float floor, float hi, CastleMutationLog *log) {
+    CastleGenome cand = *g;
+    if (!mutate(&cand, m, rng) || castle_support_margin(&cand) < MIN_SUPPORT_MARGIN) {
+        return false;
+    }
+    float d = castle_difficulty(&cand);
+    if (d < floor || d > hi || !castle_stands(&cand)) {
+        return false;
+    }
+    *g = cand;
+    if (log && log->count < CASTLE_LOG_MAX) {
+        log->applied[log->count++] = m;
+    }
+    return true;
+}
+
 void castle_genome_grow(CastleGenome *g, int tier, uint32_t run_seed, CastleMutationLog *log) {
     if (log) {
         log->count = 0;
@@ -457,27 +635,39 @@ void castle_genome_grow(CastleGenome *g, int tier, uint32_t run_seed, CastleMuta
     float hi = lo + CASTLE_BAND_WIDTH;
     Rng rng;
     rng_seed(&rng, (uint64_t)run_seed ^ CASTLE_GROW_SALT ^ (uint64_t)tier);
-    /* Anatomy first: a visible body-plan change, checked only against the band's top and stability (it may
-     * make the castle easier). Then strength draws until the band is reached. At most
-     * CASTLE_MUTATIONS_PER_TIER in all. */
+    /* Spectacle first: visible changes, checked against the band's top and stability. Then the wall grows. Then
+     * strength draws until the band is reached. No step leaves the castle easier than it started the tier. */
+    float floor = castle_difficulty(g);
+    int spectacle = CASTLE_SPECTACLE_BASE + (tier > 2 ? (tier - 2) / CASTLE_SPECTACLE_EVERY : 0);
+    spectacle = spectacle < CASTLE_SPECTACLE_MAX ? spectacle : CASTLE_SPECTACLE_MAX;
+    int walls = CASTLE_WALL_COURSES_MIN + pick(&rng, CASTLE_WALL_COURSES_MAX - CASTLE_WALL_COURSES_MIN + 1);
+    int shown = 0;
+    int spectacle_tries = 0;
+    int wall_tries = 0;
     int applied = 0;
-    int anatomy = 0;
     for (int a = 0; a < CASTLE_GROW_ATTEMPTS && applied < CASTLE_MUTATIONS_PER_TIER; ++a) {
-        bool want_anatomy = anatomy < CASTLE_ANATOMY_PER_TIER;
-        if (!want_anatomy && castle_difficulty(g) >= lo) {
+        CastleMutation m;
+        bool showing = shown < spectacle && spectacle_tries < CASTLE_GROW_ATTEMPTS / 3; /* then give up on it */
+        if (showing) {
+            bool flair = shown == 0 || rng_next_f32(&rng) < CASTLE_FLAIR_SHARE;
+            m = pick_mutation(&rng, flair ? FLAIR : ANATOMY);
+        } else if (walls > 0 && wall_tries < 3 && g->wall_courses < CASTLE_MAX_COURSES) {
+            m = MUT_WALL_COURSE;
+        } else if (castle_difficulty(g) >= lo) {
             break;
+        } else {
+            m = pick_mutation(&rng, STRENGTH);
         }
-        CastleMutation m = pick_mutation(&rng, want_anatomy ? ANATOMY : STRENGTH);
-        CastleGenome cand = *g;
-        if (!mutate(&cand, m, &rng) || castle_support_margin(&cand) < MIN_SUPPORT_MARGIN ||
-            castle_difficulty(&cand) > hi || !castle_stands(&cand)) {
+        if (!try_mutation(g, m, &rng, floor, hi, log)) {
+            spectacle_tries += showing;
+            wall_tries += !showing && m == MUT_WALL_COURSE;
             continue;
         }
-        *g = cand;
         ++applied;
-        anatomy += want_anatomy;
-        if (log && log->count < CASTLE_LOG_MAX) {
-            log->applied[log->count++] = m;
+        if (showing) {
+            ++shown;
+        } else if (m == MUT_WALL_COURSE) {
+            --walls;
         }
     }
 }

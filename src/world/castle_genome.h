@@ -14,9 +14,11 @@ typedef enum CastleMutation { TREB_CASTLE_MUTATIONS(TREB_MUT_ENUM) MUT_COUNT } C
 extern const char *const CASTLE_MUTATION_LABELS[MUT_COUNT];
 
 #define CASTLE_LOG_MAX 16
-#define CASTLE_MAX_STORIES 4
-#define CASTLE_MAX_ARMS 6
+#define CASTLE_MAX_STORIES 6
+#define CASTLE_MAX_ARMS 16
 #define CASTLE_MAX_LEGS 4
+#define CASTLE_MAX_BRIDGES 3
+#define CASTLE_MAX_LINKS 3
 
 /* Build geometry (not balance): see castle_build. */
 #define CASTLE_PLINTH_STEP_HEIGHT 1.0f  /* m per plinth step */
@@ -34,7 +36,13 @@ extern const char *const CASTLE_MUTATION_LABELS[MUT_COUNT];
 #define CASTLE_ARM_HALF 0.4f            /* arm beam cross-section half extent */
 #define CASTLE_CW_HALF 0.85f            /* counterweight cube half extent */
 #define CASTLE_PENDULUM_LINK 2.0f       /* m from the arm tip to the top of a hanging counterweight */
-#define CASTLE_PART_DENSITY 20.0f       /* legs and arm beams: heavy enough that welded legs stay stable */
+#define CASTLE_CHAIN_LINK 1.2f          /* m, each further link of a pendulum chain */
+#define CASTLE_PART_DENSITY 20.0f       /* legs: heavy enough that welded legs stay stable */
+#define CASTLE_ARM_DENSITY 6.0f         /* arm beams and pendulum rods: mostly for show */
+#define CASTLE_BRANCH_LENGTH 2.5f       /* m, a new branch off an arm's tip */
+#define CASTLE_TURRET_HALF 1.0f         /* bridge turret: a stack of 2 m cubes */
+#define CASTLE_DECK_HALF_W 0.8f         /* bridge deck half width */
+#define CASTLE_DECK_HALF_T 0.15f        /* bridge deck half thickness */
 
 typedef struct CastleStory {
     b3Vec3 half;
@@ -42,12 +50,20 @@ typedef struct CastleStory {
 } CastleStory;
 
 typedef struct CastleArm {
-    int story;     /* the story it sticks out of */
+    int story;     /* the story it sticks out of (a branch: its parent's) */
     float yaw;     /* castle frame: 0 = back (+z), pi/2 = +x; the front (-z) faces the spawn */
-    float length;  /* m beyond the story face */
+    float length;  /* m beyond the story face (a branch: beyond its parent's tip) */
     float cw_mass; /* counterweight at the tip, kg; 0 = none */
     bool pendulum; /* the counterweight swings on a link instead of being rigid */
+    int extra_links; /* pendulum chain links beyond the first */
+    int branch_of;   /* 0 = sticks out of the trunk, else 1 + index of the (earlier) arm it branches from */
 } CastleArm;
+
+/* A loose-block turret standing out beyond a trunk arm, linked to the arm's tip by a deck hinged there
+ * and resting on the turret's top. */
+typedef struct CastleBridge {
+    int arm;
+} CastleBridge;
 
 /* A run's castle. It only grows: each tier adds mutations to the previous tier's genome.
  * The keep ("trunk") is stories + crown + arms + rigid counterweights + (non-brittle) legs, one body. */
@@ -62,6 +78,8 @@ typedef struct CastleGenome {
     bool brittle_legs; /* legs are welded on and snap under load */
     CastleArm arms[CASTLE_MAX_ARMS];
     int arm_count;
+    CastleBridge bridges[CASTLE_MAX_BRIDGES];
+    int bridge_count;
     int plinth_steps;  /* outworks: static stepped base */
     int wall_courses;  /* rows of the wall arc toward the spawn; 0 = no wall */
     int wall_segments; /* blocks per row */
@@ -88,6 +106,11 @@ void castle_leg_ends(const CastleGenome *g, int i, b3Vec3 *root, b3Vec3 *tip);
 float castle_arm_root(const CastleGenome *g, const CastleArm *arm);
 /* The arm's tip at its story's center height. */
 b3Vec3 castle_arm_tip(const CastleGenome *g, const CastleArm *arm);
+/* Where the arm's beam starts (story face, or its parent's tip) and ends. */
+void castle_arm_ends(const CastleGenome *g, const CastleArm *arm, b3Vec3 *start, b3Vec3 *tip);
+/* Bridge b's turret: center of its bottom block, relative to the footing like the keep (it stands on the
+ * ground beyond the plinth, so y = CASTLE_TURRET_HALF - plinth height), and how many blocks it stacks. */
+void castle_bridge_turret(const CastleGenome *g, int b, b3Vec3 *base, int *blocks);
 /* Total keep mass and center of mass (pendulums counted at their arm tip). */
 void castle_keep_mass(const CastleGenome *g, float *mass, b3Vec3 *com);
 /* Distance from the center of mass (seen from above) to the nearest support edge; <= 0 cannot stand. */

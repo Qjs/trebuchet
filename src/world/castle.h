@@ -7,9 +7,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define CASTLE_MAX_BLOCKS 96
+#define CASTLE_MAX_BLOCKS 256
 
-typedef enum CastleBlockKind { CASTLE_STONE, CASTLE_BANNER } CastleBlockKind;
+typedef enum CastleBlockKind { CASTLE_STONE, CASTLE_BANNER, CASTLE_WOOD } CastleBlockKind;
 
 /* One box of the castle. Several blocks may share a body (a compound piece);
  * local places the box within its body. */

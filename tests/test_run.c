@@ -2,6 +2,7 @@
 #include "unity.h"
 
 #include <math.h>
+#include <string.h>
 
 void test_run_start_resets(void) {
     Run r = {.island = 4, .scrap = 99, .score = 1234, .level = {2, 1}, .this_visit = {1}};
@@ -159,12 +160,11 @@ void test_run_spec_identity_and_levels(void) {
     TEST_ASSERT_EQUAL_FLOAT(RUN_LENS_REVEAL_PER_LEVEL, run_lens_reveal(&r));
 }
 
-void test_run_tiers_every_two_islands(void) {
+void test_run_tiers_every_island(void) {
     Run r;
     run_start(&r, 1u, RUN_CAMPAIGN);
-    static const int TIERS[7] = {1, 1, 2, 2, 3, 3, 4};
-    for (int i = 0; i < 7; ++i) {
-        TEST_ASSERT_EQUAL_INT(TIERS[i], run_tier(&r));
+    for (int i = 1; i <= 5; ++i) {
+        TEST_ASSERT_EQUAL_INT(i, run_tier(&r));
         run_next_island(&r, NULL);
     }
 }
@@ -172,35 +172,33 @@ void test_run_tiers_every_two_islands(void) {
 void test_run_award_scales_with_tier(void) {
     Run r;
     run_start(&r, 1u, RUN_CAMPAIGN);
-    r.island = 5; /* tier 3: x2.0 */
+    r.island = 5; /* tier 5 */
     IslandStats st = {.shots_fired = 3, .seconds = RUN_PAR_SECONDS + 1.0f, .caches_found = 1};
     RewardLine lines[REWARD_COUNT];
     int n = run_award(&r, &st, lines);
     TEST_ASSERT_EQUAL_INT(2, n);
-    float mult = 1.0f + 2.0f * RUN_TIER_REWARD_STEP;
+    float mult = 1.0f + 4.0f * RUN_TIER_REWARD_STEP;
     TEST_ASSERT_EQUAL_INT((int)lroundf((float)REWARDS[REWARD_CLEARED].scrap * mult), lines[0].scrap);
     TEST_ASSERT_EQUAL_INT((int)lroundf((float)REWARDS[REWARD_CACHE].score * mult), lines[1].score);
     TEST_ASSERT_EQUAL_INT(lines[0].scrap + lines[1].scrap, r.scrap);
 }
 
-void test_run_castle_grows_on_new_tiers_only(void) {
+void test_run_castle_grows_every_island(void) {
     Run r;
     run_start(&r, 7u, RUN_CAMPAIGN);
     CastleGenome base = castle_genome_base();
     TEST_ASSERT_EQUAL_MEMORY(&base, &r.castle, sizeof base);
-    CastleMutationLog log;
-    run_next_island(&r, &log); /* island 2: still tier 1 */
-    TEST_ASSERT_EQUAL_INT(0, log.count);
-    TEST_ASSERT_EQUAL_MEMORY(&base, &r.castle, sizeof base);
-    CastleMutationLog preview_log;
-    CastleGenome preview = run_preview_next_castle(&r, &preview_log);
-    run_next_island(&r, &log); /* island 3: tier 2 grows */
-    TEST_ASSERT_GREATER_THAN_INT(0, log.count);
-    TEST_ASSERT_EQUAL_INT(preview_log.count, log.count);
-    TEST_ASSERT_EQUAL_MEMORY(&preview, &r.castle, sizeof preview); /* the workshop preview is what you get */
-    CastleGenome tier2 = r.castle;
-    run_next_island(&r, &log); /* island 4: same tier */
-    TEST_ASSERT_EQUAL_MEMORY(&tier2, &r.castle, sizeof tier2);
+    for (int i = 0; i < 3; ++i) {
+        CastleGenome before = r.castle;
+        CastleMutationLog preview_log;
+        CastleGenome preview = run_preview_next_castle(&r, &preview_log);
+        CastleMutationLog log;
+        run_next_island(&r, &log);
+        TEST_ASSERT_GREATER_THAN_INT(0, log.count);
+        TEST_ASSERT_TRUE(memcmp(&before, &r.castle, sizeof before) != 0);
+        TEST_ASSERT_EQUAL_INT(preview_log.count, log.count);
+        TEST_ASSERT_EQUAL_MEMORY(&preview, &r.castle, sizeof preview); /* the workshop preview is what you get */
+    }
     run_start(&r, 7u, RUN_CAMPAIGN);
     TEST_ASSERT_EQUAL_MEMORY(&base, &r.castle, sizeof base); /* a new run starts over */
 }
@@ -209,13 +207,13 @@ void test_run_jump_to_tier_matches_lineage(void) {
     Run played;
     run_start(&played, 9u, RUN_CAMPAIGN);
     for (int i = 0; i < 4; ++i) {
-        run_next_island(&played, NULL); /* islands 2..5: tier 3 */
+        run_next_island(&played, NULL); /* islands 2..5: tiers 2..5 */
     }
     Run jumped;
     run_start(&jumped, 9u, RUN_CAMPAIGN);
-    run_jump_to_tier(&jumped, 3);
+    run_jump_to_tier(&jumped, 5);
     TEST_ASSERT_EQUAL_INT(5, jumped.island);
-    TEST_ASSERT_EQUAL_INT(3, run_tier(&jumped));
+    TEST_ASSERT_EQUAL_INT(5, run_tier(&jumped));
     TEST_ASSERT_EQUAL_MEMORY(&played.castle, &jumped.castle, sizeof played.castle);
 }
 
