@@ -1,0 +1,60 @@
+# Builds the web (Emscripten/WebGL2) version and publishes it to GitHub Pages
+# on every push to main. Live at https://qjs.github.io/trebuchet/
+name: Deploy web build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Only the submodules the game needs (not Unity, not libmapgenq's own).
+      - name: Fetch submodules
+        run: |
+          git submodule update --init --depth 1 \
+            external/libmapgenq external/box3d external/cimgui external/cimplot
+          git -C external/cimgui submodule update --init --depth 1 imgui
+          git -C external/cimplot submodule update --init --depth 1 implot
+
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 5.0.0
+
+      - name: Build
+        run: |
+          emcmake cmake -B build-web -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-web -j
+
+      - name: Stage site
+        run: |
+          mkdir site
+          cp build-web/trebuchet.js build-web/trebuchet.wasm site/
+          cp build-web/trebuchet.html site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

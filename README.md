@@ -3,11 +3,14 @@
 Drive a physics-simulated trebuchet across a procedurally generated island
 (libmapgenq) and knock down the castle (Box3D). Win -> next island.
 
+**Play in your browser: https://qjs.github.io/trebuchet/**
+
 ## Setup
 
 ```sh
-git submodule update --init external/libmapgenq external/box3d external/cimgui external/Unity
+git submodule update --init external/libmapgenq external/box3d external/cimgui external/cimplot external/Unity
 git -C external/cimgui submodule update --init imgui
+git -C external/cimplot submodule update --init implot
 ```
 
 (Do not init libmapgenq's own submodules; they are only needed for its demos.)
@@ -29,6 +32,9 @@ emcmake cmake -B build-web -DCMAKE_BUILD_TYPE=Release
 cmake --build build-web -j
 (cd build-web && python -m http.server 8080)   # open /trebuchet.html
 ```
+
+Every push to `main` rebuilds the web version and publishes it to GitHub
+Pages (`.github/workflows/pages.yml`).
 
 ## Controls
 
