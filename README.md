@@ -108,3 +108,7 @@ and exits (useful for headless checks). Not available in the web build.
 - `src/core`, `src/physics`, `src/world`, `src/audio`: `treb_core`, headless and unit-tested
 - `src/render`, `src/platform`, `src/ui`, `src/app.c`: game executable
 - `docs/superpowers/specs`, `docs/superpowers/plans`: design and plan
+
+## License
+
+MIT. See [LICENSE](LICENSE). Bundled libraries in `external/` keep their own licenses (all MIT).
